@@ -92,15 +92,15 @@ type KV struct {
 }
 
 type KeyDetail struct {
-	Key       string `json:"key"`
-	Type      string `json:"type"`
-	TTL       int64  `json:"ttl"`
-	Size      int64  `json:"size"`
-	Encoding  string `json:"encoding"`
-	Len       int64  `json:"len"`
-	Value     string `json:"value"`
-	Fields    []KV   `json:"fields"`
-	Cursor    uint64 `json:"cursor"`
+	Key      string `json:"key"`
+	Type     string `json:"type"`
+	TTL      int64  `json:"ttl"`
+	Size     int64  `json:"size"`
+	Encoding string `json:"encoding"`
+	Len      int64  `json:"len"`
+	Value    string `json:"value"`
+	Fields   []KV   `json:"fields"`
+	Cursor   uint64 `json:"cursor"`
 	// Stream 用消息 ID 做游标，翻页时优先用它
 	CursorStr string `json:"cursorStr"`
 	HasMore   bool   `json:"hasMore"`
@@ -170,6 +170,12 @@ type App struct {
 	// 集群模式下的 master 节点列表，避免每次 SCAN 都重新发现
 	masters   []*redis.Client
 	mastersAt time.Time
+
+	// 操作历史：独立一把锁，避免和历史落盘、回退互相阻塞
+	histMu     sync.Mutex
+	hist       []OpRecord
+	histSeq    int64
+	histLoaded bool
 
 	// 概览里的重负载项（类型采样、内存构成、慢日志长度）做短时缓存，
 	// 否则按 2 秒一次的轮询节奏会把远端实例打满
@@ -299,7 +305,7 @@ func (a *App) TestConnection(cfg ConnConfig) (string, error) {
 // InitialPage 允许通过环境变量指定启动页，便于自动化验收与演示。
 func (a *App) InitialPage() string {
 	switch os.Getenv("REDISSCOPE_PAGE") {
-	case "keys", "analysis", "slow", "console", "dash":
+	case "keys", "analysis", "slow", "console", "dash", "history":
 		return os.Getenv("REDISSCOPE_PAGE")
 	}
 	return "dash"

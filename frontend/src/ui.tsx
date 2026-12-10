@@ -346,6 +346,14 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
           <path d="m7 9 3 3-3 3m6 0h5" />
         </svg>
       )
+    case 'history':
+      return (
+        <svg {...common}>
+          <path d="M3.2 12a8.8 8.8 0 1 0 2.6-6.2" />
+          <path d="M3 4.5V9h4.5" />
+          <path d="M12 8v4.2l2.8 1.6" />
+        </svg>
+      )
     default:
       return null
   }

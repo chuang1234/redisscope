@@ -4,6 +4,8 @@ import {main} from '../models';
 
 export function Analyze(arg1:number):Promise<main.Analysis>;
 
+export function ClearHistory():Promise<void>;
+
 export function Connect(arg1:main.ConnConfig):Promise<main.Overview>;
 
 export function ConnectionInfo():Promise<Record<string, any>>;
@@ -20,6 +22,8 @@ export function ExpireKey(arg1:string,arg2:number):Promise<boolean>;
 
 export function GetOverview():Promise<main.Overview>;
 
+export function HistoryPath():Promise<string>;
+
 export function InitialPage():Promise<string>;
 
 export function InitialPattern():Promise<string>;
@@ -32,9 +36,13 @@ export function KeyDetail(arg1:string,arg2:string,arg3:number):Promise<main.KeyD
 
 export function ListConnections():Promise<Array<main.ConnConfig>>;
 
+export function OpHistory(arg1:number):Promise<Array<main.OpRecord>>;
+
 export function RemoveConnection(arg1:string):Promise<void>;
 
 export function RenameKey(arg1:string,arg2:string):Promise<void>;
+
+export function RevertOp(arg1:string):Promise<main.OpRecord>;
 
 export function RunCommand(arg1:string):Promise<main.CmdResult>;
 
@@ -49,6 +57,8 @@ export function SetTheme(arg1:boolean):Promise<void>;
 export function SlowLog(arg1:number):Promise<Array<main.SlowEntry>>;
 
 export function TestConnection(arg1:main.ConnConfig):Promise<string>;
+
+export function UpdateEntry(arg1:string,arg2:string,arg3:string,arg4:number):Promise<void>;
 
 export function UpdateString(arg1:string,arg2:string,arg3:number):Promise<void>;
 

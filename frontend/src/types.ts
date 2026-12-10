@@ -148,4 +148,33 @@ export interface CmdResult {
   elapsedMs: number
 }
 
-export type Page = 'dash' | 'keys' | 'analysis' | 'slow' | 'console'
+/** 一条操作历史：改了什么、改前是什么、能不能回退 */
+export interface OpRecord {
+  id: string
+  seq: number
+  time: number
+  addr: string
+  db: number
+  kind: string
+  title: string
+  key: string
+  keys?: string[]
+  field?: string
+  before: string
+  after: string
+  existed: boolean
+  ttl: number
+  ttls?: Record<string, number>
+  dumps?: Record<string, string>
+  types?: Record<string, string>
+  undoable: boolean
+  undoHint: string
+  note: string
+  command: string
+  reverted: boolean
+  revertedAt: number
+  revertOf: string
+  revertInfo: string
+}
+
+export type Page = 'dash' | 'keys' | 'analysis' | 'slow' | 'console' | 'history'

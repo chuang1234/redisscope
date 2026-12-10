@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
-import type { KeyDetail, KeyMeta, KeySearch } from '../types'
+import type { KeyDetail, KeyMeta, KeySearch, KV } from '../types'
 import { Badge, Empty, fmtBytes, fmtNum, fmtTTL, typeColor } from '../ui'
 
 type Dialog =
@@ -222,9 +222,24 @@ export default function KeyBrowser({
     await loadDetail(sel, next)
   }
 
-  async function saveField(field: string, value: string, score = 0) {
+  // 新增条目：hash 写 field/value，set 只写 member，zset 写 member/score
+  async function saveNew(field: string, value: string, score = 0) {
     try {
       await api.upsertField(sel, field, value, score)
+      setEditField(null)
+      await loadDetail(sel, stack[pageIdx])
+      notify('已新增')
+      onChanged()
+    } catch (e) {
+      notify(String(e), true)
+    }
+  }
+
+  // 修改已有条目。不同结构语义不同：
+  //   hash 改字段值、set 把成员 field 换成 value、zset 改成员 field 的分值、list 改第 field 项
+  async function saveEdit(field: string, value: string, score = 0) {
+    try {
+      await api.updateEntry(sel, field, value, score)
       setEditField(null)
       await loadDetail(sel, stack[pageIdx])
       notify('已保存')
@@ -232,6 +247,24 @@ export default function KeyBrowser({
     } catch (e) {
       notify(String(e), true)
     }
+  }
+
+  // 回车提交时按类型决定传什么：zset 输入框里是分值，set 输入框里是成员名
+  function commitEdit(f: KV) {
+    if (detail?.type === 'zset') {
+      const n = Number(editValue)
+      if (editValue.trim() === '' || !Number.isFinite(n)) {
+        notify('分值必须是数字', true)
+        return
+      }
+      void saveEdit(f.field, '', n)
+      return
+    }
+    if (detail?.type === 'set' && editValue.trim() === '') {
+      notify('成员内容不能为空', true)
+      return
+    }
+    void saveEdit(f.field, editValue, 0)
   }
 
   const grouped = useMemo(() => keys, [keys])
@@ -497,18 +530,34 @@ export default function KeyBrowser({
                         <tr key={`${f.field}-${i}`}>
                           <td className="idx">{pageIdx * PAGE_SIZE + i + 1}</td>
                           <td>
-                            <div className="ellipsis" title={f.field}>{f.field}</div>
+                            <div
+                              className="ellipsis"
+                              title={detail.type === 'set' ? `${f.field}\n（双击改名）` : f.field}
+                              onDoubleClick={
+                                detail.type === 'set'
+                                  ? () => {
+                                      setEditField(f.field)
+                                      setEditValue('')
+                                    }
+                                  : undefined
+                              }
+                            >
+                              {f.field}
+                            </div>
                           </td>
                           <td>
                             {editField === f.field ? (
                               <input
                                 className="input mono"
                                 autoFocus
+                                placeholder={
+                                  detail.type === 'set' ? '新成员名' : detail.type === 'zset' ? '新分值' : '新值'
+                                }
                                 value={editValue}
                                 onChange={(e) => setEditValue(e.target.value)}
                                 onBlur={() => setEditField(null)}
                                 onKeyDown={(e) => {
-                                  if (e.key === 'Enter') void saveField(f.field, editValue, f.score)
+                                  if (e.key === 'Enter') commitEdit(f)
                                   if (e.key === 'Escape') setEditField(null)
                                 }}
                               />
@@ -518,7 +567,9 @@ export default function KeyBrowser({
                                 title={f.value}
                                 onDoubleClick={() => {
                                   setEditField(f.field)
-                                  setEditValue(detail.type === 'zset' ? String(f.score) : f.value)
+                                  setEditValue(
+                                    detail.type === 'zset' ? String(f.score) : detail.type === 'set' ? '' : f.value,
+                                  )
                                 }}
                               >
                                 {detail.type === 'zset' ? `${f.value}  ·  ${f.score}` : f.value}
@@ -553,20 +604,45 @@ export default function KeyBrowser({
                     <span>
                       第 {pageIdx + 1} 页 · 每页 {PAGE_SIZE}
                     </span>
-                    <span className="muted">双击 value 可直接编辑</span>
+                    <span className="muted">
+                      {detail.type === 'set'
+                        ? '双击成员名可修改'
+                        : detail.type === 'zset'
+                          ? '双击分值可修改'
+                          : '双击 value 可直接编辑'}
+                    </span>
                     <div className="right" style={{ display: 'flex', gap: 6 }}>
-                      <button className="btn sm" onClick={() => setDialog({
-                        type: 'pair',
-                        title: '新增字段',
-                        label1: detail.type === 'hash' ? 'field' : 'member',
-                        label2: detail.type === 'zset' ? 'score' : 'value',
-                        v1: '',
-                        v2: '',
-                        onOk: async (a, b) => {
-                          if (!a) return
-                          await saveField(a, detail.type === 'zset' ? '' : b, detail.type === 'zset' ? Number(b) || 0 : 0)
-                        },
-                      })}>
+                      <button
+                        className="btn sm"
+                        onClick={() => {
+                          if (detail.type === 'set') {
+                            // 集合的成员就是值，一个输入框足够
+                            setDialog({
+                              type: 'prompt',
+                              title: '新增成员',
+                              label: 'member',
+                              value: '',
+                              onOk: async (m) => {
+                                if (!m) return
+                                await saveNew(m, '', 0)
+                              },
+                            })
+                            return
+                          }
+                          setDialog({
+                            type: 'pair',
+                            title: '新增字段',
+                            label1: detail.type === 'hash' ? 'field' : 'member',
+                            label2: detail.type === 'zset' ? 'score' : 'value',
+                            v1: '',
+                            v2: '',
+                            onOk: async (a, b) => {
+                              if (!a) return
+                              await saveNew(a, detail.type === 'zset' ? '' : b, detail.type === 'zset' ? Number(b) || 0 : 0)
+                            },
+                          })
+                        }}
+                      >
                         新增
                       </button>
                       <button className="btn sm" disabled={pageIdx === 0} onClick={() => gotoPage(pageIdx - 1)}>
@@ -595,7 +671,34 @@ export default function KeyBrowser({
                         <tr key={i}>
                           <td className="idx">{f.field}</td>
                           <td>
-                            <div className="ellipsis" title={f.value}>{f.value}</div>
+                            {detail.type === 'list' && editField === f.field ? (
+                              <input
+                                className="input mono"
+                                autoFocus
+                                value={editValue}
+                                onChange={(e) => setEditValue(e.target.value)}
+                                onBlur={() => setEditField(null)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') void saveEdit(f.field, editValue, 0)
+                                  if (e.key === 'Escape') setEditField(null)
+                                }}
+                              />
+                            ) : (
+                              <div
+                                className="ellipsis"
+                                title={detail.type === 'list' ? `${f.value}\n（双击修改）` : f.value}
+                                onDoubleClick={
+                                  detail.type === 'list'
+                                    ? () => {
+                                        setEditField(f.field)
+                                        setEditValue(f.value)
+                                      }
+                                    : undefined
+                                }
+                              >
+                                {f.value}
+                              </div>
+                            )}
                           </td>
                           <td className="actions">
                             {detail.type === 'list' && (
@@ -625,6 +728,7 @@ export default function KeyBrowser({
                   </table>
                   <div className="pager">
                     <span>第 {pageIdx + 1} 页 · 每页 {PAGE_SIZE}</span>
+                    {detail.type === 'list' && <span className="muted">双击元素可直接修改</span>}
                     <div className="right" style={{ display: 'flex', gap: 6 }}>
                       <button className="btn sm" disabled={pageIdx === 0} onClick={() => gotoPage(pageIdx - 1)}>
                         上一页

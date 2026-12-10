@@ -6,6 +6,10 @@ export function Analyze(arg1) {
   return window['go']['main']['App']['Analyze'](arg1);
 }
 
+export function ClearHistory() {
+  return window['go']['main']['App']['ClearHistory']();
+}
+
 export function Connect(arg1) {
   return window['go']['main']['App']['Connect'](arg1);
 }
@@ -38,6 +42,10 @@ export function GetOverview() {
   return window['go']['main']['App']['GetOverview']();
 }
 
+export function HistoryPath() {
+  return window['go']['main']['App']['HistoryPath']();
+}
+
 export function InitialPage() {
   return window['go']['main']['App']['InitialPage']();
 }
@@ -62,12 +70,20 @@ export function ListConnections() {
   return window['go']['main']['App']['ListConnections']();
 }
 
+export function OpHistory(arg1) {
+  return window['go']['main']['App']['OpHistory'](arg1);
+}
+
 export function RemoveConnection(arg1) {
   return window['go']['main']['App']['RemoveConnection'](arg1);
 }
 
 export function RenameKey(arg1, arg2) {
   return window['go']['main']['App']['RenameKey'](arg1, arg2);
+}
+
+export function RevertOp(arg1) {
+  return window['go']['main']['App']['RevertOp'](arg1);
 }
 
 export function RunCommand(arg1) {
@@ -96,6 +112,10 @@ export function SlowLog(arg1) {
 
 export function TestConnection(arg1) {
   return window['go']['main']['App']['TestConnection'](arg1);
+}
+
+export function UpdateEntry(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['UpdateEntry'](arg1, arg2, arg3, arg4);
 }
 
 export function UpdateString(arg1, arg2, arg3) {

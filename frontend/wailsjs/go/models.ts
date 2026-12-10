@@ -332,6 +332,66 @@ export namespace main {
 	        this.bytes = source["bytes"];
 	    }
 	}
+	export class OpRecord {
+	    id: string;
+	    seq: number;
+	    time: number;
+	    addr: string;
+	    db: number;
+	    kind: string;
+	    title: string;
+	    key: string;
+	    keys?: string[];
+	    field?: string;
+	    before: string;
+	    after: string;
+	    existed: boolean;
+	    ttl: number;
+	    ttls?: Record<string, number>;
+	    dumps?: Record<string, string>;
+	    types?: Record<string, string>;
+	    undoable: boolean;
+	    undoHint: string;
+	    note: string;
+	    command: string;
+	    reverted: boolean;
+	    revertedAt: number;
+	    revertOf: string;
+	    revertInfo: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new OpRecord(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.seq = source["seq"];
+	        this.time = source["time"];
+	        this.addr = source["addr"];
+	        this.db = source["db"];
+	        this.kind = source["kind"];
+	        this.title = source["title"];
+	        this.key = source["key"];
+	        this.keys = source["keys"];
+	        this.field = source["field"];
+	        this.before = source["before"];
+	        this.after = source["after"];
+	        this.existed = source["existed"];
+	        this.ttl = source["ttl"];
+	        this.ttls = source["ttls"];
+	        this.dumps = source["dumps"];
+	        this.types = source["types"];
+	        this.undoable = source["undoable"];
+	        this.undoHint = source["undoHint"];
+	        this.note = source["note"];
+	        this.command = source["command"];
+	        this.reverted = source["reverted"];
+	        this.revertedAt = source["revertedAt"];
+	        this.revertOf = source["revertOf"];
+	        this.revertInfo = source["revertInfo"];
+	    }
+	}
 	export class Overview {
 	    version: string;
 	    role: string;

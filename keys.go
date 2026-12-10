@@ -369,10 +369,18 @@ func (a *App) UpdateString(key, value string, ttlSeconds int64) error {
 	}
 	ctx, cancel := a.opCtx()
 	defer cancel()
+	// 先留快照：SET 之后就再也取不到原值了
+	before, oldTTL, existed := snapshotStringPrev(ctx, rdb, key)
 	if ttlSeconds > 0 {
-		return rdb.Set(ctx, key, value, time.Duration(ttlSeconds)*time.Second).Err()
+		err = rdb.Set(ctx, key, value, time.Duration(ttlSeconds)*time.Second).Err()
+	} else {
+		err = rdb.Set(ctx, key, value, 0).Err()
 	}
-	return rdb.Set(ctx, key, value, 0).Err()
+	if err != nil {
+		return err
+	}
+	a.noteStringOp(key, before, value, existed, oldTTL, "")
+	return nil
 }
 
 func (a *App) UpsertField(key, field, value string, score float64) error {
@@ -391,18 +399,152 @@ func (a *App) UpsertField(key, field, value string, score float64) error {
 	if err != nil {
 		return err
 	}
+	// 写入前先取旧值，写后取不到
+	before, existed := "", false
 	switch typ {
 	case "hash":
-		return rdb.HSet(ctx, key, field, value).Err()
+		if v, e := rdb.HGet(ctx, key, field).Result(); e == nil {
+			before, existed = v, true
+		}
 	case "set":
-		return rdb.SAdd(ctx, key, field).Err()
+		if n, e := rdb.SIsMember(ctx, key, field).Result(); e == nil {
+			existed = n
+		}
 	case "zset":
-		return rdb.ZAdd(ctx, key, redis.Z{Score: score, Member: field}).Err()
+		if sc, e := rdb.ZScore(ctx, key, field).Result(); e == nil {
+			before, existed = strconv.FormatFloat(sc, 'g', -1, 64), true
+		}
+	}
+
+	switch typ {
+	case "hash":
+		err = rdb.HSet(ctx, key, field, value).Err()
+	case "set":
+		err = rdb.SAdd(ctx, key, field).Err()
+	case "zset":
+		err = rdb.ZAdd(ctx, key, redis.Z{Score: score, Member: field}).Err()
 	case "list":
-		return rdb.RPush(ctx, key, value).Err()
+		err = rdb.RPush(ctx, key, value).Err()
 	default:
 		return fmt.Errorf("类型 %s 不支持该操作", typ)
 	}
+	if err != nil {
+		return err
+	}
+
+	switch typ {
+	case "hash":
+		a.noteFieldOp("hash-field", "修改哈希字段", key, field, before, value, existed, "")
+	case "set":
+		a.noteFieldOp("set-member", "添加集合成员", key, field, "", field, existed, "")
+	case "zset":
+		a.noteFieldOp("zset-member", "修改有序集合成员", key, field, before, fmt.Sprint(score), existed, "")
+	case "list":
+		a.noteFieldOp("list-append", "追加列表元素", key, "", "", value, false, "")
+	}
+	return nil
+}
+
+// UpdateEntry 修改一个已存在条目的内容。和 UpsertField 的区别：
+// UpsertField 是「新增 / 覆盖一个新条目」，这里只改已有内容，且不同结构语义不同：
+//
+//	hash : field 的值改成 value
+//	list : 索引 field 的元素改成 value
+//	set  : 把成员 field 换成 value（集合的成员本身就是值）
+//	zset : 成员 field 的分数改成 score；value 非空且与 field 不同时顺带重命名成员
+func (a *App) UpdateEntry(key, field, value string, score float64) error {
+	a.mu.Lock()
+	rdb, err := a.rdb, a.guardWrite()
+	a.mu.Unlock()
+	if rdb == nil {
+		return errors.New("尚未连接")
+	}
+	if err != nil {
+		return err
+	}
+	ctx, cancel := a.opCtx()
+	defer cancel()
+	typ, err := rdb.Type(ctx, key).Result()
+	if err != nil {
+		return err
+	}
+
+	switch typ {
+	case "hash":
+		before, existed := "", false
+		if v, e := rdb.HGet(ctx, key, field).Result(); e == nil {
+			before, existed = v, true
+		}
+		if err := rdb.HSet(ctx, key, field, value).Err(); err != nil {
+			return err
+		}
+		a.noteFieldOp("hash-field", "修改哈希字段", key, field, before, value, existed, "")
+		return nil
+
+	case "list":
+		idx, perr := strconv.ParseInt(field, 10, 64)
+		if perr != nil {
+			return fmt.Errorf("列表位置 %q 不是合法索引", field)
+		}
+		before, e := rdb.LIndex(ctx, key, idx).Result()
+		if e != nil {
+			return fmt.Errorf("第 %d 项读不到（可能已被删除）", idx)
+		}
+		if err := rdb.LSet(ctx, key, idx, value).Err(); err != nil {
+			return err
+		}
+		a.noteListSetOp(key, field, before, value)
+		return nil
+
+	case "set":
+		if value == "" {
+			return errors.New("新的成员内容不能为空")
+		}
+		if value == field {
+			return nil
+		}
+		existed, _ := rdb.SIsMember(ctx, key, field).Result()
+		if !existed {
+			return fmt.Errorf("成员 %s 已经不存在", field)
+		}
+		// 一个事务里换掉，避免中途失败出现「旧的删了新的没加」
+		pipe := rdb.TxPipeline()
+		pipe.SRem(ctx, key, field)
+		pipe.SAdd(ctx, key, value)
+		if _, err := pipe.Exec(ctx); err != nil {
+			return err
+		}
+		a.noteSetRenameOp(key, field, value)
+		return nil
+
+	case "zset":
+		before, existed := 0.0, false
+		if sc, e := rdb.ZScore(ctx, key, field).Result(); e == nil {
+			before, existed = sc, true
+		}
+		if !existed {
+			return fmt.Errorf("成员 %s 已经不存在", field)
+		}
+		if value != "" && value != field {
+			if _, e := rdb.ZScore(ctx, key, value).Result(); e == nil {
+				return fmt.Errorf("成员 %s 已存在，不能重名", value)
+			}
+			pipe := rdb.TxPipeline()
+			pipe.ZRem(ctx, key, field)
+			pipe.ZAdd(ctx, key, redis.Z{Score: score, Member: value})
+			if _, err := pipe.Exec(ctx); err != nil {
+				return err
+			}
+			a.noteZSetRenameOp(key, field, value, before, score)
+			return nil
+		}
+		if err := rdb.ZAdd(ctx, key, redis.Z{Score: score, Member: field}).Err(); err != nil {
+			return err
+		}
+		a.noteZSetScoreOp(key, field, before, score)
+		return nil
+	}
+	return fmt.Errorf("类型 %s 不支持直接修改条目", typ)
 }
 
 func (a *App) DeleteField(key, field string) error {
@@ -418,22 +560,59 @@ func (a *App) DeleteField(key, field string) error {
 	ctx, cancel := a.opCtx()
 	defer cancel()
 	typ, _ := rdb.Type(ctx, key).Result()
+
+	before, existed := "", false
 	switch typ {
 	case "hash":
-		return rdb.HDel(ctx, key, field).Err()
+		if v, e := rdb.HGet(ctx, key, field).Result(); e == nil {
+			before, existed = v, true
+		}
 	case "set":
-		return rdb.SRem(ctx, key, field).Err()
+		if n, e := rdb.SIsMember(ctx, key, field).Result(); e == nil {
+			existed = n
+		}
 	case "zset":
-		return rdb.ZRem(ctx, key, field).Err()
+		if sc, e := rdb.ZScore(ctx, key, field).Result(); e == nil {
+			before, existed = strconv.FormatFloat(sc, 'g', -1, 64), true
+		}
 	case "list":
 		idx, _ := strconv.ParseInt(field, 10, 64)
-		if err := rdb.LSet(ctx, key, idx, "__REDISSCOPE_DELETED__").Err(); err != nil {
+		if v, e := rdb.LIndex(ctx, key, idx).Result(); e == nil {
+			before, existed = v, true
+		}
+	}
+
+	switch typ {
+	case "hash":
+		err = rdb.HDel(ctx, key, field).Err()
+	case "set":
+		err = rdb.SRem(ctx, key, field).Err()
+	case "zset":
+		err = rdb.ZRem(ctx, key, field).Err()
+	case "list":
+		idx, _ := strconv.ParseInt(field, 10, 64)
+		if err = rdb.LSet(ctx, key, idx, "__REDISSCOPE_DELETED__").Err(); err != nil {
 			return err
 		}
-		return rdb.LRem(ctx, key, 1, "__REDISSCOPE_DELETED__").Err()
+		err = rdb.LRem(ctx, key, 1, "__REDISSCOPE_DELETED__").Err()
 	default:
 		return fmt.Errorf("类型 %s 不支持删除字段", typ)
 	}
+	if err != nil {
+		return err
+	}
+
+	switch typ {
+	case "hash":
+		a.noteFieldOp("hash-field", "删除哈希字段", key, field, before, "", existed, "")
+	case "set":
+		a.noteFieldOp("set-member", "移除集合成员", key, field, "", "", existed, "")
+	case "zset":
+		a.noteFieldOp("zset-member", "移除有序集合成员", key, field, before, "", existed, "")
+	case "list":
+		a.noteFieldOp("list-remove", "删除列表元素", key, field, before, "", existed, "")
+	}
+	return nil
 }
 
 func (a *App) DeleteKeys(keys []string) (int64, error) {
@@ -451,7 +630,16 @@ func (a *App) DeleteKeys(keys []string) (int64, error) {
 	}
 	ctx, cancel := a.opCtx()
 	defer cancel()
-	return rdb.Del(ctx, keys...).Result()
+	// 删除前留快照：小键存 DUMP，回退时能原样 RESTORE 回来
+	dumps, ttls, types := snapshotDelete(ctx, rdb, keys)
+	n, derr := rdb.Del(ctx, keys...).Result()
+	if derr != nil {
+		return n, derr
+	}
+	if n > 0 {
+		a.noteDeleteOp(keys, types, dumps, ttls, n)
+	}
+	return n, nil
 }
 
 func (a *App) ExpireKey(key string, seconds int64) (bool, error) {
@@ -466,10 +654,23 @@ func (a *App) ExpireKey(key string, seconds int64) (bool, error) {
 	}
 	ctx, cancel := a.opCtx()
 	defer cancel()
-	if seconds <= 0 {
-		return rdb.Persist(ctx, key).Result()
+	oldTTL := int64(-1)
+	if d, e := rdb.TTL(ctx, key).Result(); e == nil && d > 0 {
+		oldTTL = int64(d.Seconds())
 	}
-	return rdb.Expire(ctx, key, time.Duration(seconds)*time.Second).Result()
+	var ok bool
+	if seconds <= 0 {
+		ok, err = rdb.Persist(ctx, key).Result()
+	} else {
+		ok, err = rdb.Expire(ctx, key, time.Duration(seconds)*time.Second).Result()
+	}
+	if err != nil {
+		return ok, err
+	}
+	if ok {
+		a.noteExpireOp(key, oldTTL, seconds, "")
+	}
+	return ok, nil
 }
 
 func (a *App) RenameKey(oldKey, newKey string) error {
@@ -484,7 +685,11 @@ func (a *App) RenameKey(oldKey, newKey string) error {
 	}
 	ctx, cancel := a.opCtx()
 	defer cancel()
-	return rdb.Rename(ctx, oldKey, newKey).Err()
+	if err := rdb.Rename(ctx, oldKey, newKey).Err(); err != nil {
+		return err
+	}
+	a.noteRenameOp(oldKey, newKey, "")
+	return nil
 }
 
 // ---------- 分析 ----------
@@ -801,11 +1006,19 @@ func (a *App) RunCommand(line string) (*CmdResult, error) {
 
 	ctx, cancel := a.opCtx()
 	defer cancel()
+	// 写命令执行前留快照，执行成功后再落成历史记录
+	var snap *cmdSnapshot
+	if isWriteCmd(cmd) {
+		snap = takeCmdSnapshot(ctx, rdb, cmd, args)
+	}
 	start := time.Now()
 	res, derr := rdb.Do(ctx, args...).Result()
 	elapsed := float64(time.Since(start).Microseconds()) / 1000.0
 	if derr != nil && derr != redis.Nil {
 		return &CmdResult{Kind: "error", Value: derr.Error(), Raw: derr.Error(), ElapsedMS: elapsed}, nil
+	}
+	if snap != nil && derr == nil {
+		a.commitCmdSnapshot(snap, line)
 	}
 
 	kind, val := formatRedisValue(res)

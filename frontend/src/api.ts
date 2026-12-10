@@ -6,6 +6,7 @@ import type {
   KeyDetail,
   KeyPage,
   KeySearch,
+  OpRecord,
   Overview,
   SlowEntry,
 } from './types'
@@ -56,6 +57,8 @@ export const api = {
     call<void>('UpdateString', key, value, ttlSeconds),
   upsertField: (key: string, field: string, value: string, score: number) =>
     call<void>('UpsertField', key, field, value, score),
+  updateEntry: (key: string, field: string, value: string, score: number) =>
+    call<void>('UpdateEntry', key, field, value, score),
   deleteField: (key: string, field: string) => call<void>('DeleteField', key, field),
   deleteKeys: (keys: string[]) => call<number>('DeleteKeys', keys),
   expireKey: (key: string, seconds: number) => call<boolean>('ExpireKey', key, seconds),
@@ -64,4 +67,9 @@ export const api = {
   analyze: (sample = 3000) => call<Analysis>('Analyze', sample),
   slowLog: (count = 128) => call<SlowEntry[]>('SlowLog', count),
   runCommand: (line: string) => call<CmdResult>('RunCommand', line),
+
+  opHistory: (limit = 200) => call<OpRecord[]>('OpHistory', limit),
+  revertOp: (id: string) => call<OpRecord>('RevertOp', id),
+  clearHistory: () => call<void>('ClearHistory'),
+  historyPath: () => call<string>('HistoryPath'),
 }

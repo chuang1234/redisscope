@@ -7,6 +7,7 @@ import KeyBrowser from './pages/KeyBrowser'
 import AnalysisPage from './pages/Analysis'
 import SlowLogPage from './pages/SlowLog'
 import ConsolePage from './pages/Console'
+import HistoryPage from './pages/History'
 
 interface Sample {
   t: number
@@ -22,7 +23,10 @@ const PAGE_META: Record<Page, { title: string; sub: string }> = {
   analysis: { title: '分析', sub: '前缀热力图 · 大 key 排行 · TTL 分布' },
   slow: { title: '慢日志', sub: 'SLOWLOG 耗时排行' },
   console: { title: '命令台', sub: '直接执行 Redis 命令' },
+  history: { title: '操作历史', sub: '改了什么 · 改前是什么 · 一键回退' },
 }
+
+const PAGES: Page[] = ['dash', 'keys', 'analysis', 'slow', 'console', 'history']
 
 const THEME_KEY = 'redisscope.theme'
 type Theme = 'light' | 'dark'
@@ -54,6 +58,8 @@ export default function App() {
   const [booting, setBooting] = useState(true)
   // 每次切换连接 +1，用 key 强制各页面重建，避免残留上一个实例的数据
   const [epoch, setEpoch] = useState(0)
+  // 每次进入历史页或发生写操作 +1，让历史列表重新拉一次
+  const [histNonce, setHistNonce] = useState(0)
   const [toast, setToast] = useState<{ msg: string; err?: boolean } | null>(null)
   // 每秒走一格，用来刷新"已连接多久"
   const [nowTick, setNowTick] = useState(() => Date.now())
@@ -94,16 +100,21 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    const order: Page[] = ['dash', 'keys', 'analysis', 'slow', 'console']
     const handler = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key >= '1' && e.key <= '5') {
+      if ((e.ctrlKey || e.metaKey) && e.key >= '1' && e.key <= '6') {
         e.preventDefault()
-        setPage(order[Number(e.key) - 1])
+        go(PAGES[Number(e.key) - 1])
       }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
   }, [])
+
+  // 切页统一走 go()：进历史页时顺手刷新，才看得到刚在别的页面做的修改
+  function go(p: Page) {
+    setPage(p)
+    if (p === 'history') setHistNonce((n) => n + 1)
+  }
 
   async function init() {
     try {
@@ -156,7 +167,7 @@ export default function App() {
   }
 
   const connected = conn.connected
-  const isFill = page === 'keys' || page === 'console'
+  const isFill = page === 'keys' || page === 'console' || page === 'history'
   const meta = PAGE_META[page]
 
   return (
@@ -171,8 +182,8 @@ export default function App() {
         </div>
 
         <nav className="nav">
-          {(['dash', 'keys', 'analysis', 'slow', 'console'] as Page[]).map((p) => (
-            <button key={p} className={`nav-item ${page === p ? 'active' : ''}`} onClick={() => setPage(p)}>
+          {PAGES.map((p) => (
+            <button key={p} className={`nav-item ${page === p ? 'active' : ''}`} onClick={() => go(p)}>
               <Icon name={p} />
               <span>{PAGE_META[p].title}</span>
               {p === 'keys' && overview && <span className="count">{overview.totalKeys}</span>}
@@ -257,7 +268,13 @@ export default function App() {
                 <Dashboard overview={overview} history={history} />
               </Pane>
               <Pane key={`keys-${epoch}`} show={page === 'keys'}>
-                <KeyBrowser notify={notify} onChanged={() => void refresh()} />
+                <KeyBrowser
+                  notify={notify}
+                  onChanged={() => {
+                    void refresh()
+                    setHistNonce((n) => n + 1)
+                  }}
+                />
               </Pane>
               <Pane key={`analysis-${epoch}`} show={page === 'analysis'}>
                 <AnalysisPage notify={notify} />
@@ -267,6 +284,9 @@ export default function App() {
               </Pane>
               <Pane key={`console-${epoch}`} show={page === 'console'}>
                 <ConsolePage notify={notify} />
+              </Pane>
+              <Pane key={`history-${epoch}`} show={page === 'history'}>
+                <HistoryPage conn={conn} refreshKey={histNonce} notify={notify} />
               </Pane>
             </div>
           )}
