@@ -983,6 +983,8 @@ td .ellipsis {
   gap: 12px;
   flex: 1;
   min-height: 0;
+  /* 填充式页面本身没有内边距，这里要自己留出来，否则命令输入框会贴到窗口底边 */
+  padding: 20px 22px 18px;
 }
 .console-log {
   flex: 1;
