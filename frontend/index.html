@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/png" href="/icon.png" />
+    <title>RedisScope</title>
+    <script>
+      // 默认日间；用户切过夜间则沿用，避免首屏闪一下深色
+      document.documentElement.dataset.theme =
+        localStorage.getItem('redisscope.theme') === 'dark' ? 'dark' : 'light'
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

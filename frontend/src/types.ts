@@ -1,0 +1,151 @@
+export interface ConnConfig {
+  id: string
+  name: string
+  addr: string
+  password: string
+  db: number
+  readonly: boolean
+}
+
+export interface ConnInfo {
+  connected: boolean
+  addr?: string
+  db?: number
+  name?: string
+  readonly?: boolean
+  since?: string
+  /** 连接建立的绝对时刻（毫秒），前端每秒算出已连接时长 */
+  sinceMs?: number
+  uptime?: number
+}
+
+export interface DBStat {
+  index: number
+  keys: number
+  expires: number
+}
+
+export interface MemPart {
+  name: string
+  bytes: number
+}
+
+export interface TypeCount {
+  type: string
+  count: number
+}
+
+export interface Overview {
+  version: string
+  role: string
+  mode: string
+  uptimeSeconds: number
+  clients: number
+  usedMemory: number
+  peakMemory: number
+  maxMemory: number
+  fragRatio: number
+  totalKeys: number
+  keyspaceHits: number
+  keyspaceMisses: number
+  hitRate: number
+  opsPerSec: number
+  totalCommands: number
+  evicted: number
+  expiredKeys: number
+  connectedAt: string
+  dbs: DBStat[]
+  memBreakdown: MemPart[]
+  types: TypeCount[]
+  slowLogLen: number
+  timestamp: number
+}
+
+export interface KeyMeta {
+  key: string
+  type: string
+  ttl: number
+  size: number
+  encoding: string
+  len: number
+}
+
+export interface KeyPage {
+  cursor: string
+  keys: KeyMeta[]
+  done: boolean
+}
+
+export interface KeySearch {
+  keys: KeyMeta[]
+  exhausted: boolean
+  truncated: boolean
+  elapsedMs: number
+}
+
+export interface KV {
+  field: string
+  value: string
+  score: number
+}
+
+export interface KeyDetail {
+  key: string
+  type: string
+  ttl: number
+  size: number
+  encoding: string
+  len: number
+  value: string
+  fields: KV[]
+  cursor: number
+  cursorStr?: string
+  hasMore: boolean
+  truncated: boolean
+}
+
+export interface PrefixStat {
+  prefix: string
+  keys: number
+  bytes: number
+  avgSize: number
+}
+
+export interface Bucket {
+  label: string
+  count: number
+  bytes: number
+}
+
+export interface Analysis {
+  sampled: number
+  scanned: number
+  prefixes: PrefixStat[]
+  topKeys: KeyMeta[]
+  ttlBuckets: Bucket[]
+  typeBuckets: TypeCount[]
+  totalBytes: number
+  noTTL: number
+  nodes: number
+  visibleKeys: number
+  exhausted: boolean
+  reportedMasters: number
+}
+
+export interface SlowEntry {
+  id: number
+  time: number
+  durationUs: number
+  args: string[]
+  command: string
+  clientAddr: string
+}
+
+export interface CmdResult {
+  kind: string
+  value: unknown
+  raw: string
+  elapsedMs: number
+}
+
+export type Page = 'dash' | 'keys' | 'analysis' | 'slow' | 'console'

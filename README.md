@@ -1,0 +1,246 @@
+# RedisScope
+
+<p align="center">
+  <img src="build/appicon.png" width="116" alt="RedisScope 图标">
+</p>
+
+**一个用 Wails + Go + React 写的 Redis 桌面客户端。** 目标不是再做一个"能看键值"的浏览器，
+而是把「这个实例现在什么状态」和「内存到底花在哪」两件事做透。
+
+对着老的 Redis Desktop Manager（Qt 版，键树 + 表格，界面简陋、没有图表）做的替代品。
+单文件 16.6MB，免安装，双击即用。
+
+![概览](docs/screenshots/overview.png)
+
+## 和 Redis Desktop Manager 的差别
+
+| | RDM 0.8.x | RedisScope |
+| --- | --- | --- |
+| 主要视角 | 键树 + 值表格 | 运行状态 + 内存分布 + 键详情 |
+| 实时指标 | 无 | 内存/键数/命中率/QPS，2 秒采样曲线 |
+| 内存分析 | 无 | 前缀热力图、大 key Top20、TTL 分布、内存构成环形图 |
+| 慢查询 | 无 | SLOWLOG 解析 + 耗时条 + 调阈值提示 |
+| 危险命令 | 无拦截 | FLUSHALL/FLUSHDB/DEBUG/SHUTDOWN 等硬拦截 + 只读模式 |
+| 大 key | 一次性拉全量，卡死 | HSCAN/SSCAN/ZSCAN 服务端游标翻页 |
+| 主题 | 固定深色/浅色 | 日间（默认）/ 夜间，标题栏同步 |
+| 体积 | 安装包几十 MB + Qt 依赖 | 单 exe 16.6MB + WebView2 |
+
+## 界面
+
+### 概览
+
+打开就连、连上就有数据。四张指标卡分别是内存占用（带峰值参考线）、键总数（含过期数）、缓存命中率（命中/未命中）、实时 QPS（含累计命令数与客户端数）；
+下面是每 2 秒采样、保留最近 2 分钟的吞吐曲线，右侧内存构成环形图直接拆出"数据 / 启动 / 客户端 / Lua 函数 / 其他开销"。
+
+底部还有键类型分布、各数据库键数、服务信息（版本、角色、运行时长、碎片率、慢日志条数）。
+
+### 键浏览
+
+![键浏览](docs/screenshots/keys.png)
+
+- `SCAN` 游标分页扫描，键名按类型上色（STR / HASH / ZSET / LIST / SET / STREAM / REJS），右侧显示剩余 TTL
+- **模式搜索是全库搜索**：输入 `app:user:*` 这类具体模式后，后端会把游标一直推到扫完为止，而不是只在"已经加载出来的那 1000 条"里过滤——所以没被翻到过的键也能搜出来
+  - 这一点和裸 Redis 的 `SCAN ... MATCH` 语义一致：`MATCH` 只作用于扫过的窗口，一次 `SCAN` 不等价于全库检索
+  - 结果区会明确标注状态：`已扫完整库`（此时 0 结果才是真的不存在）/ `命中达上限，可能还有`（一次最多返回 5000 个）/ `大库较大，仅扫了一部分`（超 6 秒软预算先返回）
+- **类型过滤**：搜索框下面一排胶囊（全部 / STRING / HASH / SET / ZSET / LIST / STREAM），可多选，点一下立刻重查
+  - 过滤在服务端做：对扫描到的键批量 `TYPE`（pipeline）再筛，不是"在当前列表里过滤"，所以没见过的大 key 也能按类型捞出来
+  - 浏览模式下选了类型会连续往前扫，直到凑够 500 个该类型键或扫完，不会出现"选了 hash 列表却空着"
+- 点开任意键自动加载，**大 key 走服务端游标分页**：Hash 用 `HSCAN`、Set 用 `SSCAN`、ZSet 用 `ZSCAN`、List 用 `LRANGE`、Stream 用 `XRANGE`，每页 100 条，不会把 2 万字段一次拉进内存
+  - Stream 的翻页游标是**消息 ID**（上一页最后一条），下一页从 `XRANGE (id +` 开始，翻到第 2 页看到的是 101 条往后，不会重复第一页；其它类型用的是数字游标
+- 字段级编辑：双击 value 直接改并回写；支持新增字段、删除字段、改 TTL、重命名键、删除键
+- 顶部一行直接给出 `大小 / TTL / 编码 / 长度`，超过阈值的键标红提示「大 key，已按页加载」
+- 表格底部常驻翻页条（`sticky` 定位），滚动时也不会跑掉
+
+### 分析
+
+![分析](docs/screenshots/analysis.png)
+
+这一页是想回答"内存被谁吃了"：
+
+- **前缀内存热力图**：按 key 前两段聚合（`app:order` 这种），格子颜色深浅 = 该前缀平均占用，尺寸信息写在格子里，一眼看出谁在领跑
+- **大 key 排行 Top 20**：按 `MEMORY USAGE` 排序，附键类型与体积
+- **TTL 分布**：永久 / <1 小时 / 1–24 小时 / >1 天，四段横向长度对比
+- **采样量可调**：1000 / 3000 / 8000 / 20000，采样越多越准也越慢，默认 3000，百万级键的库也能在几秒内出结果
+
+### 慢日志
+
+![慢日志](docs/screenshots/slowlog.png)
+
+解析 `SLOWLOG GET`，按耗时倒序列出时间、命令、参数、耗时，耗时越长条越红。
+顶部标注阈值规则（`slowlog-log-slower-than`，默认 10000 微秒），底部直接给出调阈值的命令，复制就能用。
+
+### 命令台
+
+![命令台](docs/screenshots/console.png)
+
+- 输入整条命令回车执行，大小写随意；含空格的值用双引号包住
+- 返回值格式化展示（含 JSON 美化），每条结果右上角显示耗时，报错行整行标红
+- `↑` / `↓` 回溯历史，输入框上方 chips 一键执行常用诊断命令（`INFO stats`、`DBSIZE`、`MEMORY STATS`、`SLOWLOG GET 10`、`CLIENT LIST`、`SCAN 0 COUNT 10`、`TYPE app:big:hash`）
+- 危险命令硬拦截，只读模式下所有写命令一律拒绝
+
+> 遇到 `WRONGTYPE` 通常是命令和键类型不匹配，比如对着 Hash 敲 `GET`。先 `TYPE key` 看类型，再换对应命令：
+> String `GET` / List `LRANGE key 0 -1` / Set `SMEMBERS` / ZSet `ZRANGE key 0 -1 WITHSCORES` / Stream `XRANGE key - +` / Hash `HGETALL`。
+> 只是想看某个键，直接在「键浏览」里点它更省事。
+
+## 主题
+
+默认**日间模式**，右上角「☀ 日间 / ☾ 夜间」随时切换，选择存在 `localStorage`（`redisscope.theme`），下次启动沿用，Windows 标题栏跟着一起变明暗。
+
+![夜间模式](docs/screenshots/theme-dark.png)
+
+想绕过本地偏好强制指定（演示、录屏、截图用）：
+
+```
+set REDISSCOPE_THEME=dark && build\bin\RedisScope.exe
+set REDISSCOPE_THEME=light && build\bin\RedisScope.exe
+```
+
+两套配色都在 `frontend/src/style.css` 顶部的 `:root[data-theme='light']` 与 `:root[data-theme='dark']` 里，
+全站颜色走语义变量（`--bg` / `--panel` / `--text` / `--accent` / `--grid` / `--hover-bg` / `--code-bg` …），换配色只改这两段。
+
+## 快捷键
+
+| 组合 | 页面 |
+| --- | --- |
+| Ctrl+1 | 概览 |
+| Ctrl+2 | 键浏览 |
+| Ctrl+3 | 分析 |
+| Ctrl+4 | 慢日志 |
+| Ctrl+5 | 命令台 |
+
+命令台的 `↑` / `↓` 用于回溯历史命令。
+
+## 运行
+
+```
+build\bin\RedisScope.exe
+```
+
+- **单文件绿色版**：整个程序只有 `RedisScope.exe` 一个文件，复制到任何目录都能跑，不写注册表、不装服务
+- 唯一依赖是 **WebView2 Runtime**（Win10 1803+ / Win11 自带；老系统装一次 Evergreen 运行时即可）
+- 首次启动自动连最近使用过的连接（没有记录时回落到 `127.0.0.1:6379`），连不上会弹连接框
+- 连接信息保存在 `%AppData%\RedisScope\connections.json`，每次连上一个地址都会自动存下来；**这个文件不跟着 exe 走**，拷给别人的是干净配置
+- 「切换连接」弹窗里列出所有保存过的连接，**点一行就切过去**，不用再填地址和密码；地址不同的新连接是新增记录，不会覆盖旧的（最近用的排最前）
+- 切换成功后会提示并重置各页面数据，键列表、分析结果、慢日志都按新实例重新加载
+- 左下角连接卡片里的「已连接 m:ss」是**本次会话的连接时长**，每秒走一格（超过 1 小时变 `h:mm:ss`），鼠标悬停可看连接建立的具体时刻；后端返回的是连接时间戳 `sinceMs`，前端用本地时间差计算，所以休眠唤醒、最小化节流后回来会自动校正，不会漂
+- 指定启动页（演示 / 自动化截图用）：
+
+```
+set REDISSCOPE_PAGE=analysis && build\bin\RedisScope.exe
+```
+
+- 指定分析页默认采样量（100–20000，默认 3000；调大能扫更多键，代价是分析更慢）：
+
+```
+set REDISSCOPE_SAMPLE=20000 && build\bin\RedisScope.exe
+```
+
+> 采样数停在 5001 之类的整数不是 bug：那说明这个入口能看见的键就这么多（键浏览会显示「已扫描完」）。
+> 分析页扫完时会给出提示条，区分「其余分片地址不可达」和「入口只暴露 1 个节点」两种情况。
+
+- 键浏览页一打开就带着搜索词（演示 / 自动化截图用）：
+
+```
+set REDISSCOPE_PAGE=keys && set REDISSCOPE_PATTERN=app:order:* && build\bin\RedisScope.exe
+```
+
+- 键浏览页默认带上类型过滤（逗号分隔，可多个）：
+
+```
+set REDISSCOPE_PAGE=keys && set REDISSCOPE_TYPES=hash,zset && build\bin\RedisScope.exe
+```
+
+## 图标
+
+图标是脚本画出来的，不依赖任何设计工具，改完重跑即可：
+
+```
+python build\make_icon.py
+```
+
+- 造型：红色圆角方块（`#ff6e60` → `#b02822` 对角渐变）+ 白色 R + 底部三根递增数据柱，分别对应「Redis」与「指标可视化」两件事
+- 2048px 超采样绘制再缩到 1024px，圆角边缘干净；渐变带轻微抖动，避免大面积纯色出现色带
+- 一次生成全部产物：
+
+| 产物 | 用途 |
+| --- | --- |
+| `build/appicon.png`（1024） | 源图标，也是 README 顶部的品牌图 |
+| `build/windows/icon.ico`（16/20/24/32/40/48/64/96/128/256） | exe 文件图标 + 窗口/任务栏图标 |
+| `frontend/public/icon.png`（512） | 侧边栏品牌标记、网页 favicon |
+| `build/icon-preview-light.png` / `icon-preview-dark.png` | 深浅两种底色下的预览，用来检查小尺寸可读性 |
+
+16px 下 R 与柱子依然能分辨，这也是柱状收在 R 下方而不是并排的原因。
+
+## 从源码构建
+
+```
+cd redisscope
+wails build
+```
+
+注意别加 `-s`，那个参数会跳过前端构建，改了 React / CSS 也不会生效。
+
+依赖：Go 1.26+、Node 22+、Wails CLI v2.17+。
+
+## 实现要点
+
+**技术栈**：Wails v2.17.1 外壳 + Go 1.26 后端 + React 19 / Vite 前端 + go-redis v9。前端不走 wailsjs 生成物，统一 `window.go.main.App.<Method>` 调用，换生成器版本不会炸。
+
+**几个踩过的坑，记下来免得重犯：**
+
+- `wails build -s` 只重编 Go 不重建前端，改样式后看到旧界面会误判"CSS 没生效"，一律用完整 `wails build`
+- 慢日志原本用 go-redis 的 `SlowLogGet` 类型化解码，在 RESP3 下对嵌套数组字段判断有偏差，报 `can't parse array/set/push reply: ":5"`。改成 `Do("SLOWLOG","GET",n)` 拿原始 `[]interface{}` 自己解析，稳
+- 窗口尺寸在 150% DPI 下会被放大，1500×940 换成物理像素 2250×1410 超出 2560×1600 屏幕，底栏被裁。默认改成 1120×668（Min 960×600），四周留白刚好
+- 日间主题下容易踩的对比度问题：环形图中心数值、导航选中态、chip 选中态原先是纯白字，浅底上直接消失；热力图深红格子上的黑字也改成了按亮度自动转白
+
+**架构分工**：`app.go` 管连接生命周期、INFO 解析、指标采样与配置持久化；`keys.go` 管键操作、采样分析、慢日志和命令分词；前端 `ui.tsx` 里的 Sparkline / LineChart / Donut / Bars / HeatTiles 全是手写 SVG，没引图表库——体积小、颜色能直接吃 CSS 变量。
+
+## 安全设计
+
+- 命令级拦截：`FLUSHALL`、`FLUSHDB`、`DEBUG`、`SHUTDOWN`、`MONITOR`、`SWAPDB` 在后端就被拒绝，不发给服务端
+- 只读模式：右上角「可写模式」关掉后，`SET`/`DEL`/`HSET`/`EXPIRE` 等写命令全部拒绝
+- 大 key 永不整键读取：一律服务端游标分页，避免一条命令把生产实例内存打满
+
+## 性能
+
+远端实例（尤其是跨机房或集群）最容易踩的坑是「一条命令一次往返」，这一版针对性做了几件事：
+
+- **概览轮询不再逐键查类型**：原来每 2 秒要串行发 2000 次 `TYPE`，现在改成批量 `SCAN` + pipeline，采样降到 500 个键，并缓存 60 秒；`MEMORY STATS`、`SLOWLOG LEN` 同样做 30 秒缓存，2 秒轮询只剩 `INFO` + `DBSIZE`
+- **集群感知扫描**：连的是集群时，`SCAN` 会逐个 master 遍历，游标里带节点序号，点「继续加载」能把整个集群扫完，而不是只看连上的那个节点；集群总键数按各 master 累加
+- **分析采样分块并发**：3000 个键拆成 30 个批次、每批 300 条命令，8 个并发跑，替代原来一次性 9000 条命令的单管道；超时也从 20 秒放宽到 120 秒，百万级实例不再卡在「正在采样键空间」
+- **批量取元数据**：`TYPE` / `TTL` / `OBJECT ENCODING` / `MEMORY USAGE` 合并成一次 pipeline，打开一个键从 4 次往返降到 1 次
+
+界面侧：
+
+- **切页不重载**：五个页面常驻，切换只是隐藏，已加载的键列表、滚动位置、命令台历史、分析结果都保留（首次可见才挂载，不会启动就发重请求）
+- **虚拟滚动**：键列表只渲染视口附近的行，几千条也不掉帧
+- **首屏预取 1000 条**：一次拉两批，不用点十几次「继续加载」；每批 500 条
+- **键详情缓存**：看过的键点回去秒开，不再重复请求
+
+## 已知边界
+
+- 单活动连接：同一时刻只连一个实例，多连接面板能切换但不能并行
+- 不支持集群 / 哨兵拓扑视图，只按单节点连
+- 没有 RDB 离线分析、审计日志导出
+- 键列表是 `SCAN` 采样结果，不是全量快照（键极多时以扫描到的为准）
+
+## 目录
+
+```
+redisscope/
+├── main.go              窗口与启动（1120×668，日间背景）
+├── app.go               连接管理、概览指标、INFO 解析、持久化、主题同步
+├── keys.go              键操作、采样分析、慢日志、命令台与分词
+├── frontend/src/
+│   ├── App.tsx          外壳、导航、连接弹窗、主题切换
+│   ├── api.ts           绑定调用封装
+│   ├── ui.tsx           SVG 图表（Sparkline / LineChart / Donut / Bars / HeatTiles）
+│   ├── style.css        主题变量与全站样式
+│   └── pages/           Dashboard / KeyBrowser / Analysis / SlowLog / Console
+├── docs/screenshots/    本文档所用截图
+├── build/
+│   ├── make_icon.py     图标生成脚本（Pillow）
+│   ├── appicon.png      1024 源图标
+│   └── windows/icon.ico exe / 任务栏图标
+└── build/bin/RedisScope.exe
+```
