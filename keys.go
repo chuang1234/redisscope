@@ -1033,7 +1033,7 @@ func (a *App) RunCommand(line string) (*CmdResult, error) {
 			raw = fmt.Sprint(v)
 		}
 	}
-	return &CmdResult{Kind: kind, Value: val, Raw: raw, ElapsedMS: elapsed}, nil
+	return &CmdResult{Kind: kind, Value: val, Raw: raw, ElapsedMS: elapsed, Wrote: isWriteCmd(cmd) && derr == nil}, nil
 }
 
 func formatRedisValue(res any) (string, any) {

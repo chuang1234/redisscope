@@ -308,3 +308,37 @@ func TestUpdateZSetRename(t *testing.T) {
 		t.Fatalf("回退后 old 应恢复为分值 7，实际 %v err=%v", sc, e)
 	}
 }
+
+// 命令台要告诉前端「这条命令改没改数据」，前端据此决定要不要丢掉键详情缓存
+func TestRunCommandWroteFlag(t *testing.T) {
+	a, rdb := newTestApp(t)
+	ctx := context.Background()
+	key := "redisscope:test:cmdfmt"
+	rdb.Del(ctx, key)
+	defer rdb.Del(ctx, key)
+
+	read, err := a.RunCommand("PING")
+	if err != nil {
+		t.Fatalf("RunCommand(PING): %v", err)
+	}
+	if read.Wrote {
+		t.Fatal("读命令不应标记为写")
+	}
+
+	write, err := a.RunCommand("SET " + key + " v1")
+	if err != nil {
+		t.Fatalf("RunCommand(SET): %v", err)
+	}
+	if !write.Wrote {
+		t.Fatal("SET 成功应标记为写")
+	}
+
+	// 执行失败（这里故意用错类型）不应标记为写
+	bad, err := a.RunCommand("LPUSH " + key + " x")
+	if err != nil {
+		t.Fatalf("RunCommand(LPUSH on string): %v", err)
+	}
+	if bad.Kind != "error" || bad.Wrote {
+		t.Fatalf("失败命令应为 error 且不标记写：kind=%s wrote=%v", bad.Kind, bad.Wrote)
+	}
+}

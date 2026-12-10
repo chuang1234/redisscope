@@ -25,9 +25,12 @@ function mergeKeys(prev: KeyMeta[], add: KeyMeta[] | null | undefined): KeyMeta[
 export default function KeyBrowser({
   notify,
   onChanged,
+  refreshToken = 0,
 }: {
   notify: (msg: string, err?: boolean) => void
   onChanged: () => void
+  // 外部写操作（命令台等）后由上层 +1，触发缓存失效与详情重载
+  refreshToken?: number
 }) {
   const [pattern, setPattern] = useState('*')
   const [keys, setKeys] = useState<KeyMeta[]>([])
@@ -53,6 +56,23 @@ export default function KeyBrowser({
   const [scrollTop, setScrollTop] = useState(0)
   const [viewH, setViewH] = useState(600)
   const detailCache = useRef(new Map<string, KeyDetail>())
+  // 详情请求序号：快速的连点会让先发的请求后返回，序号对不上就丢弃，避免旧数据盖新选中
+  const detailSeq = useRef(0)
+  // 在 effect 里读最新的选中键，避免把 sel 写进依赖导致重复触发
+  const selRef = useRef('')
+  selRef.current = sel
+
+  // 外部写过数据（命令台 SET/DEL 等）后，缓存的详情全部作废，当前键回到第一页重新拉
+  useEffect(() => {
+    if (refreshToken === 0) return
+    detailCache.current.clear()
+    const cur = selRef.current
+    if (!cur) return
+    setStack(['0'])
+    setPageIdx(0)
+    setEditField(null)
+    void loadDetail(cur, '0')
+  }, [refreshToken])
 
   useEffect(() => {
     let alive = true
@@ -187,18 +207,21 @@ export default function KeyBrowser({
   }
 
   async function loadDetail(k: string, c: string) {
+    const seq = ++detailSeq.current
     setDetailLoading(true)
     try {
       const d = await api.keyDetail(k, c, PAGE_SIZE)
+      if (seq !== detailSeq.current) return // 已经有更新的请求发出，这条结果作废
       setDetail(d)
       if (c === '0' || c === '') detailCache.current.set(k, d)
       if (d.type === 'string') setDraft(d.value)
     } catch (e) {
+      if (seq !== detailSeq.current) return
       notify(String(e), true)
       setDetail(null)
       detailCache.current.delete(k)
     } finally {
-      setDetailLoading(false)
+      if (seq === detailSeq.current) setDetailLoading(false)
     }
   }
 
@@ -227,6 +250,7 @@ export default function KeyBrowser({
     try {
       await api.upsertField(sel, field, value, score)
       setEditField(null)
+      detailCache.current.delete(sel) // 条目变了，缓存的第一页已经过期
       await loadDetail(sel, stack[pageIdx])
       notify('已新增')
       onChanged()
@@ -241,6 +265,7 @@ export default function KeyBrowser({
     try {
       await api.updateEntry(sel, field, value, score)
       setEditField(null)
+      detailCache.current.delete(sel) // 同上：第 2 页改的条目不会回写缓存，只能让它失效
       await loadDetail(sel, stack[pageIdx])
       notify('已保存')
       onChanged()
@@ -588,6 +613,7 @@ export default function KeyBrowser({
                                   onOk: async () => {
                                     await api.deleteField(sel, f.field)
                                     notify('已删除')
+                                    detailCache.current.delete(sel)
                                     await loadDetail(sel, stack[pageIdx])
                                   },
                                 })

@@ -151,6 +151,8 @@ type CmdResult struct {
 	Value     any     `json:"value"`
 	Raw       string  `json:"raw"`
 	ElapsedMS float64 `json:"elapsedMs"`
+	// Wrote 表示这条命令可能改动了数据，前端据此让键详情缓存失效
+	Wrote bool `json:"wrote"`
 }
 
 // ---------- App ----------

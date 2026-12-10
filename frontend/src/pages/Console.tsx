@@ -15,7 +15,14 @@ interface Row {
 
 const QUICK = ['INFO stats', 'DBSIZE', 'MEMORY STATS', 'SLOWLOG GET 10', 'CLIENT LIST', 'SCAN 0 COUNT 10', 'TYPE app:big:hash']
 
-export default function ConsolePage({ notify }: { notify: (msg: string, err?: boolean) => void }) {
+export default function ConsolePage({
+  notify,
+  onChanged,
+}: {
+  notify: (msg: string, err?: boolean) => void
+  // 写命令执行成功后通知上层：别的页面缓存的键详情已经过期
+  onChanged?: () => void
+}) {
   const [input, setInput] = useState('INFO stats')
   const [rows, setRows] = useState<Row[]>([])
   const [busy, setBusy] = useState(false)
@@ -44,6 +51,7 @@ export default function ConsolePage({ notify }: { notify: (msg: string, err?: bo
       ])
       setHistory((h) => [line, ...h.filter((x) => x !== line)].slice(0, 50))
       setHIdx(-1)
+      if (res.wrote) onChanged?.()
     } catch (e) {
       setRows((r) => [
         { id: idRef.current++, cmd: line, at, ok: false, out: String(e), kind: 'error', ms: 0 },

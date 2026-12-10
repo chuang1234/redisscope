@@ -60,6 +60,8 @@ export default function App() {
   const [epoch, setEpoch] = useState(0)
   // 每次进入历史页或发生写操作 +1，让历史列表重新拉一次
   const [histNonce, setHistNonce] = useState(0)
+  // 命令台等外部写操作后 +1，让键浏览丢掉过期的详情缓存
+  const [writeNonce, setWriteNonce] = useState(0)
   const [toast, setToast] = useState<{ msg: string; err?: boolean } | null>(null)
   // 每秒走一格，用来刷新"已连接多久"
   const [nowTick, setNowTick] = useState(() => Date.now())
@@ -270,6 +272,7 @@ export default function App() {
               <Pane key={`keys-${epoch}`} show={page === 'keys'}>
                 <KeyBrowser
                   notify={notify}
+                  refreshToken={writeNonce}
                   onChanged={() => {
                     void refresh()
                     setHistNonce((n) => n + 1)
@@ -283,7 +286,14 @@ export default function App() {
                 <SlowLogPage />
               </Pane>
               <Pane key={`console-${epoch}`} show={page === 'console'}>
-                <ConsolePage notify={notify} />
+                <ConsolePage
+                  notify={notify}
+                  onChanged={() => {
+                    void refresh()
+                    setHistNonce((n) => n + 1)
+                    setWriteNonce((n) => n + 1)
+                  }}
+                />
               </Pane>
               <Pane key={`history-${epoch}`} show={page === 'history'}>
                 <HistoryPage conn={conn} refreshKey={histNonce} notify={notify} />

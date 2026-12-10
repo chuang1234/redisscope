@@ -146,6 +146,8 @@ export interface CmdResult {
   value: unknown
   raw: string
   elapsedMs: number
+  /** 是否可能改动了数据（写命令且执行成功） */
+  wrote?: boolean
 }
 
 /** 一条操作历史：改了什么、改前是什么、能不能回退 */

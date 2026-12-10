@@ -128,6 +128,7 @@ export namespace main {
 	    value: any;
 	    raw: string;
 	    elapsedMs: number;
+	    wrote: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new CmdResult(source);
@@ -139,6 +140,7 @@ export namespace main {
 	        this.value = source["value"];
 	        this.raw = source["raw"];
 	        this.elapsedMs = source["elapsedMs"];
+	        this.wrote = source["wrote"];
 	    }
 	}
 	export class ConnConfig {
