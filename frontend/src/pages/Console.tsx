@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { api } from '../api'
 import type { CmdResult } from '../types'
@@ -27,8 +27,33 @@ export default function ConsolePage({
   const [rows, setRows] = useState<Row[]>([])
   const [busy, setBusy] = useState(false)
   const [history, setHistory] = useState<string[]>([])
+  const [favs, setFavs] = useState<string[]>([])
   const [hIdx, setHIdx] = useState(-1)
   const idRef = useRef(1)
+
+  // 启动时从后端落盘的命令历史恢复；敏感命令由后端过滤，这里不再判断
+  useEffect(() => {
+    api.consoleHistory().then(setHistory).catch(() => {})
+    api.favorites().then(setFavs).catch(() => {})
+  }, [])
+
+  async function favCurrent() {
+    const line = input.trim()
+    if (!line) return
+    try {
+      setFavs(await api.addFavorite(line))
+    } catch (e) {
+      notify(String(e), true)
+    }
+  }
+
+  async function unfav(line: string) {
+    try {
+      setFavs(await api.removeFavorite(line))
+    } catch (e) {
+      notify(String(e), true)
+    }
+  }
 
   async function run(cmd?: string) {
     const line = (cmd ?? input).trim()
@@ -49,8 +74,9 @@ export default function ConsolePage({
         },
         ...r,
       ])
-      setHistory((h) => [line, ...h.filter((x) => x !== line)].slice(0, 50))
+      setHistory((h) => [line, ...h.filter((x) => x !== line)].slice(0, 200))
       setHIdx(-1)
+      void api.addConsoleHistory(line).catch(() => {})
       if (res.wrote) onChanged?.()
     } catch (e) {
       setRows((r) => [
@@ -116,6 +142,18 @@ export default function ConsolePage({
         </button>
       </div>
 
+      {favs.length > 0 && (
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          <span className="t" style={{ fontSize: 11, color: 'var(--muted-2)' }}>收藏</span>
+          {favs.map((f) => (
+            <span key={f} className="chip fav-chip">
+              <span className="fav-cmd" onClick={() => void run(f)}>{f}</span>
+              <button className="fav-x" onClick={() => void unfav(f)} title="移除收藏">×</button>
+            </span>
+          ))}
+        </div>
+      )}
+
       <div className="cmd-input-row">
         <input
           className="input mono"
@@ -127,6 +165,14 @@ export default function ConsolePage({
           placeholder="GET some:key"
           spellCheck={false}
         />
+        <button
+          className="btn sm"
+          onClick={() => void favCurrent()}
+          disabled={busy || !input.trim()}
+          title="收藏当前命令"
+        >
+          ☆
+        </button>
         <button className="btn primary" onClick={() => void run()} disabled={busy}>
           {busy ? '执行中…' : '执行'}
         </button>

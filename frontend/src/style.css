@@ -404,6 +404,29 @@ textarea {
   border-color: rgba(255, 90, 77, 0.4);
   background: rgba(255, 90, 77, 0.14);
 }
+.fav-chip {
+  cursor: default;
+}
+.fav-cmd {
+  cursor: pointer;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fav-x {
+  border: none;
+  background: none;
+  color: var(--muted-2);
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+  padding: 0 2px;
+  border-radius: 50%;
+}
+.fav-x:hover {
+  color: var(--accent);
+}
 
 .badge {
   display: inline-block;

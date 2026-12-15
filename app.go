@@ -179,6 +179,13 @@ type App struct {
 	histSeq    int64
 	histLoaded bool
 
+	// 后台心跳：探活失败时通知前端断开，避免界面停在旧数据上
+	hbStop chan struct{}
+
+	// 在途长请求（扫描/分析）的取消句柄；新请求取代旧请求时会先取消上一个，
+	// 断开连接/退出时由 CancelActive 统一收口
+	reqCancel context.CancelFunc
+
 	// 概览里的重负载项（类型采样、内存构成、慢日志长度）做短时缓存，
 	// 否则按 2 秒一次的轮询节奏会把远端实例打满
 	typesCache []TypeCount
@@ -201,9 +208,19 @@ func (a *App) startup(ctx context.Context) {
 func (a *App) shutdown(ctx context.Context) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.stopHeartbeat()
+	a.cancelLocked()
 	if a.rdb != nil {
 		_ = a.rdb.Close()
 		a.rdb = nil
+	}
+}
+
+// cancelLocked 取消在途长请求，调用方必须已持有 mu。
+func (a *App) cancelLocked() {
+	if a.reqCancel != nil {
+		a.reqCancel()
+		a.reqCancel = nil
 	}
 }
 
@@ -213,6 +230,31 @@ func (a *App) opCtx() (context.Context, context.CancelFunc) {
 		base = context.Background()
 	}
 	return context.WithTimeout(base, 20*time.Second)
+}
+
+// trackCancel 派生可被主动取消的超时上下文，专供扫描/分析这类重操作。
+// 存入新句柄前先取消上一个在途长请求：重复发起时旧 goroutine 尽快退出，
+// 不会继续往远端打命令。短读写命令仍走 opCtx，互不影响。
+func (a *App) trackCancel(timeout time.Duration) (context.Context, context.CancelFunc) {
+	a.mu.Lock()
+	if a.reqCancel != nil {
+		a.reqCancel()
+	}
+	ctx, cancel := context.WithTimeout(a.baseCtx(), timeout)
+	a.reqCancel = cancel
+	a.mu.Unlock()
+	return ctx, cancel
+}
+
+// CancelActive 取消当前在途的扫描/分析请求。前端重新发起、切页离开或断开连接时调用。
+func (a *App) CancelActive() {
+	a.mu.Lock()
+	cancel := a.reqCancel
+	a.reqCancel = nil
+	a.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 // ---------- 连接 ----------
@@ -273,17 +315,88 @@ func (a *App) Connect(cfg ConnConfig) (*Overview, error) {
 	a.memParts, a.memPartsAt = nil, time.Time{}
 	a.slowLen, a.slowLenAt = 0, time.Time{}
 	_ = a.saveConnLocked(cfg)
+	a.stopHeartbeat()
+	a.startHeartbeat()
 	return a.overviewLocked()
 }
 
 func (a *App) Disconnect() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.stopHeartbeat()
+	a.cancelLocked()
 	if a.rdb != nil {
 		_ = a.rdb.Close()
 		a.rdb = nil
 	}
 	return nil
+}
+
+// ---------- 心跳探活 ----------
+
+// startHeartbeat 启动后台探活：每 10 秒 PING 一次，连续 2 次失败判定连接已断开，
+// 通过 conn.lost 事件通知前端。心跳不持有 mu，避免和正常业务调用互相阻塞。
+func (a *App) startHeartbeat() {
+	stop := make(chan struct{})
+	a.hbStop = stop
+	ticker := time.NewTicker(10 * time.Second)
+	go func() {
+		defer ticker.Stop()
+		failCount := 0
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+			}
+			ctx, cancel := context.WithTimeout(a.baseCtx(), 5*time.Second)
+			err := a.rdbPing(ctx)
+			cancel()
+			if err == nil {
+				failCount = 0
+				continue
+			}
+			failCount++
+			if failCount < 2 {
+				continue
+			}
+			// 判定失联：关闭客户端、清空状态，通知前端
+			a.mu.Lock()
+			_ = a.rdb.Close()
+			a.rdb = nil
+			a.mu.Unlock()
+			if a.ctx != nil {
+				runtime.EventsEmit(a.ctx, "conn.lost", err.Error())
+			}
+			return
+		}
+	}()
+}
+
+func (a *App) stopHeartbeat() {
+	if a.hbStop != nil {
+		close(a.hbStop)
+		a.hbStop = nil
+	}
+}
+
+func (a *App) baseCtx() context.Context {
+	if a.ctx != nil {
+		return a.ctx
+	}
+	return context.Background()
+}
+
+// rdbPing 加锁取当前客户端快照后 PING；心跳周期内 Connect/Disconnect 会换掉客户端，
+// 这里只取快照，不持锁等业务结束。
+func (a *App) rdbPing(ctx context.Context) error {
+	a.mu.Lock()
+	rdb := a.rdb
+	a.mu.Unlock()
+	if rdb == nil {
+		return errors.New("尚未连接")
+	}
+	return rdb.Ping(ctx).Err()
 }
 
 func (a *App) TestConnection(cfg ConnConfig) (string, error) {
@@ -307,7 +420,7 @@ func (a *App) TestConnection(cfg ConnConfig) (string, error) {
 // InitialPage 允许通过环境变量指定启动页，便于自动化验收与演示。
 func (a *App) InitialPage() string {
 	switch os.Getenv("REDISSCOPE_PAGE") {
-	case "keys", "analysis", "slow", "console", "dash", "history":
+	case "keys", "analysis", "slow", "console", "dash", "history", "cluster":
 		return os.Getenv("REDISSCOPE_PAGE")
 	}
 	return "dash"
@@ -387,6 +500,20 @@ func (a *App) ConnectionInfo() map[string]any {
 	}
 }
 
+// SetReadonly 只翻转当前连接的只读标志，不重建连接池、不重连。
+// guardWrite 每次写操作都实时读 a.cfg.ReadOnly，所以翻转后立即生效；
+// 顺手把偏好持久化到该连接记录，下次连同一实例沿用。
+func (a *App) SetReadonly(readonly bool) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.cfg.Addr == "" {
+		return errors.New("尚未连接")
+	}
+	a.cfg.ReadOnly = readonly
+	_ = a.saveConnLocked(a.cfg)
+	return nil
+}
+
 // ---------- 连接配置持久化 ----------
 
 func (a *App) configPath() string {
@@ -451,7 +578,18 @@ func (a *App) saveConnLocked(cfg ConnConfig) error {
 		list = append([]ConnConfig{cfg}, list...)
 	}
 
-	buf, _ := json.MarshalIndent(list, "", "  ")
+	// 落盘前把密码加密成 DPAPI 串；内存里的 cfg 仍保留明文，供连接与回填使用
+	enc := make([]ConnConfig, len(list))
+	for i := range list {
+		c := list[i]
+		if c.Password != "" {
+			if p, err := encryptSecret(c.Password); err == nil {
+				c.Password = p
+			}
+		}
+		enc[i] = c
+	}
+	buf, _ := json.MarshalIndent(enc, "", "  ")
 	return os.WriteFile(a.configPath(), buf, 0o600)
 }
 
@@ -463,6 +601,16 @@ func (a *App) loadConnLocked() []ConnConfig {
 	var list []ConnConfig
 	if json.Unmarshal(buf, &list) != nil {
 		return nil
+	}
+	for i := range list {
+		p, err := decryptSecret(list[i].Password)
+		if err != nil {
+			// 解密失败（换用户/换机器、密文损坏）：降级为空密码，
+			// 不能把一串 DPAPI 密文当成明文密码发去 AUTH
+			list[i].Password = ""
+		} else {
+			list[i].Password = p
+		}
 	}
 	return list
 }

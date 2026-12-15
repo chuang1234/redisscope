@@ -491,6 +491,62 @@ export namespace main {
 	        this.clientAddr = source["clientAddr"];
 	    }
 	}
+	export class TopoNode {
+	    id: string;
+	    address: string;
+	    role: string;
+	    masterId: string;
+	    flags: string;
+	    slots: string;
+	    online: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new TopoNode(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.address = source["address"];
+	        this.role = source["role"];
+	        this.masterId = source["masterId"];
+	        this.flags = source["flags"];
+	        this.slots = source["slots"];
+	        this.online = source["online"];
+	    }
+	}
+	export class Topology {
+	    mode: string;
+	    nodes: TopoNode[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Topology(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mode = source["mode"];
+	        this.nodes = this.convertValues(source["nodes"], TopoNode);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 
 }
 

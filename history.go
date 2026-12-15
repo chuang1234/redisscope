@@ -829,10 +829,12 @@ func (a *App) RevertOp(id string) (*OpRecord, error) {
 	a.saveHistoryLocked()
 	a.histMu.Unlock()
 
-	// 回退本身也留一条记录，和原记录串起来，方便二次审计
+	// 回退本身也留一条记录，和原记录串起来，方便二次审计。
+	// 复制原记录的前后值 / 存在标记，避免审计链上出现"键原本不存在"之类的误判。
 	out := a.recordOp(OpRecord{
 		Kind: "revert", Title: "回退操作", Key: rec.Key, Field: rec.Field,
 		Command: rec.Command, RevertOf: rec.ID, RevertInfo: detail,
+		Before: rec.Before, After: rec.After, Existed: rec.Existed, TTL: rec.TTL,
 		Note: detail, Undoable: false,
 	})
 	return out, nil

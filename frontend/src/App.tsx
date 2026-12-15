@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { api } from './api'
+import ErrorBoundary from './ErrorBoundary'
 import type { ConnConfig, ConnInfo, Overview, Page } from './types'
 import { Icon } from './ui'
 import Dashboard from './pages/Dashboard'
@@ -8,6 +9,7 @@ import AnalysisPage from './pages/Analysis'
 import SlowLogPage from './pages/SlowLog'
 import ConsolePage from './pages/Console'
 import HistoryPage from './pages/History'
+import TopologyPage from './pages/Topology'
 
 interface Sample {
   t: number
@@ -24,9 +26,10 @@ const PAGE_META: Record<Page, { title: string; sub: string }> = {
   slow: { title: '慢日志', sub: 'SLOWLOG 耗时排行' },
   console: { title: '命令台', sub: '直接执行 Redis 命令' },
   history: { title: '操作历史', sub: '改了什么 · 改前是什么 · 一键回退' },
+  cluster: { title: '集群', sub: '主从角色 · 槽位区间 · 在线状态' },
 }
 
-const PAGES: Page[] = ['dash', 'keys', 'analysis', 'slow', 'console', 'history']
+const PAGES: Page[] = ['dash', 'keys', 'analysis', 'slow', 'console', 'history', 'cluster']
 
 const THEME_KEY = 'redisscope.theme'
 type Theme = 'light' | 'dark'
@@ -101,9 +104,18 @@ export default function App() {
       .catch(() => {})
   }, [])
 
+  // 后端心跳探活失败会推 conn.lost：标记离线、取消在途扫描/分析，停止后续轮询，等用户手动重连
+  useEffect(() => {
+    const off = window.runtime?.EventsOn?.('conn.lost', () => {
+      void api.cancelActive().catch(() => {})
+      setConn({ connected: false })
+    })
+    return () => off?.()
+  }, [])
+
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key >= '1' && e.key <= '6') {
+      if ((e.ctrlKey || e.metaKey) && e.key >= '1' && e.key <= '7') {
         e.preventDefault()
         go(PAGES[Number(e.key) - 1])
       }
@@ -138,6 +150,8 @@ export default function App() {
 
   useEffect(() => {
     if (!conn.connected) return
+    // 概览页 2 秒一轮；停在别的页面时降到 12 秒，避免后台一直打 INFO 轮询
+    const interval = page === 'dash' ? 2000 : 12000
     const timer = window.setInterval(async () => {
       try {
         const o = await api.overview()
@@ -146,11 +160,12 @@ export default function App() {
       } catch {
         setConn({ connected: false })
       }
-    }, 2000)
+    }, interval)
     return () => window.clearInterval(timer)
-  }, [conn.connected])
+  }, [conn.connected, page])
 
   async function doConnect(c: ConnConfig) {
+    void api.cancelActive().catch(() => {}) // 收口上一个实例的在途扫描/分析
     const o = await api.connect(c)
     setCfg(c)
     setOverview(o)
@@ -162,10 +177,17 @@ export default function App() {
     notify(`已连接 ${c.addr}`)
   }
 
+  // 只读切换不重连：后端只翻转内存标志，guardWrite 实时读取，立即生效
   async function toggleReadonly() {
     if (!cfg) return
-    const next = { ...cfg, readonly: !cfg.readonly }
-    await doConnect(next)
+    const next = !cfg.readonly
+    try {
+      await api.setReadonly(next)
+      setCfg({ ...cfg, readonly: next })
+      setConn((c) => ({ ...c, readonly: next }))
+    } catch (e) {
+      notify(String(e), true)
+    }
   }
 
   const connected = conn.connected
@@ -173,7 +195,8 @@ export default function App() {
   const meta = PAGE_META[page]
 
   return (
-    <div className="shell">
+    <ErrorBoundary onReset={() => setPage('dash')}>
+      <div className="shell">
       <aside className="sidebar">
         <div className="brand">
           <img className="brand-mark" src="/icon.png" alt="RedisScope" />
@@ -263,6 +286,21 @@ export default function App() {
               <button className="btn primary" style={{ marginTop: 6 }} onClick={() => setModal(true)}>
                 新建连接
               </button>
+              {cfg && (
+                <button
+                  className="btn sm"
+                  style={{ marginTop: 6 }}
+                  onClick={async () => {
+                    try {
+                      await doConnect(cfg)
+                    } catch (e) {
+                      notify(String(e), true)
+                    }
+                  }}
+                >
+                  重连上次实例
+                </button>
+              )}
             </div>
           ) : (
             <div className="page-stack">
@@ -296,7 +334,18 @@ export default function App() {
                 />
               </Pane>
               <Pane key={`history-${epoch}`} show={page === 'history'}>
-                <HistoryPage conn={conn} refreshKey={histNonce} notify={notify} />
+                <HistoryPage
+                  conn={conn}
+                  refreshKey={histNonce}
+                  notify={notify}
+                  onChanged={() => {
+                    void refresh()
+                    setWriteNonce((n) => n + 1)
+                  }}
+                />
+              </Pane>
+              <Pane key={`cluster-${epoch}`} show={page === 'cluster'}>
+                <TopologyPage />
               </Pane>
             </div>
           )}
@@ -318,7 +367,8 @@ export default function App() {
       )}
 
       {toast && <div className={`toast ${toast.err ? 'err' : ''}`}>{toast.msg}</div>}
-    </div>
+      </div>
+    </ErrorBoundary>
   )
 
   async function refresh() {

@@ -179,4 +179,19 @@ export interface OpRecord {
   revertInfo: string
 }
 
-export type Page = 'dash' | 'keys' | 'analysis' | 'slow' | 'console' | 'history'
+export interface TopoNode {
+  id: string
+  address: string
+  role: string
+  masterId: string
+  flags: string
+  slots: string
+  online: boolean
+}
+
+export interface Topology {
+  mode: string
+  nodes: TopoNode[]
+}
+
+export type Page = 'dash' | 'keys' | 'analysis' | 'slow' | 'console' | 'history' | 'cluster'

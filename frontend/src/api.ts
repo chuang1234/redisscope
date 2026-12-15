@@ -4,11 +4,13 @@ import type {
   ConnConfig,
   ConnInfo,
   KeyDetail,
+  KeyMeta,
   KeyPage,
   KeySearch,
   OpRecord,
   Overview,
   SlowEntry,
+  Topology,
 } from './types'
 
 declare global {
@@ -17,6 +19,10 @@ declare global {
       main: {
         App: Record<string, (...args: unknown[]) => Promise<unknown>>
       }
+    }
+    runtime?: {
+      EventsOn: (event: string, cb: (payload?: unknown) => void) => () => void
+      EventsOff: (event: string) => void
     }
   }
 }
@@ -40,6 +46,8 @@ export const api = {
   disconnect: () => call<void>('Disconnect'),
   testConnection: (cfg: ConnConfig) => call<string>('TestConnection', cfg),
   connectionInfo: () => call<ConnInfo>('ConnectionInfo'),
+  setReadonly: (readonly: boolean) => call<void>('SetReadonly', readonly),
+  cancelActive: () => call<void>('CancelActive'),
   listConnections: () => call<ConnConfig[]>('ListConnections'),
   saveConnection: (cfg: ConnConfig) => call<void>('SaveConnection', cfg),
   removeConnection: (id: string) => call<void>('RemoveConnection', id),
@@ -65,6 +73,7 @@ export const api = {
   renameKey: (oldKey: string, newKey: string) => call<void>('RenameKey', oldKey, newKey),
 
   analyze: (sample = 3000) => call<Analysis>('Analyze', sample),
+  exportKeys: (keys: KeyMeta[], format: string) => call<string>('ExportKeys', keys, format),
   slowLog: (count = 128) => call<SlowEntry[]>('SlowLog', count),
   runCommand: (line: string) => call<CmdResult>('RunCommand', line),
 
@@ -72,4 +81,12 @@ export const api = {
   revertOp: (id: string) => call<OpRecord>('RevertOp', id),
   clearHistory: () => call<void>('ClearHistory'),
   historyPath: () => call<string>('HistoryPath'),
+
+  consoleHistory: () => call<string[]>('ConsoleHistory'),
+  addConsoleHistory: (line: string) => call<void>('AddConsoleHistory', line),
+  favorites: () => call<string[]>('FavoriteCommands'),
+  addFavorite: (line: string) => call<string[]>('AddFavorite', line),
+  removeFavorite: (line: string) => call<string[]>('RemoveFavorite', line),
+
+  topology: () => call<Topology>('ClusterTopology'),
 }

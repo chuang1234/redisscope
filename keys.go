@@ -68,7 +68,7 @@ func (a *App) ScanKeys(pattern string, cursor string, count int64, types []strin
 	if count <= 0 || count > 2000 {
 		count = 500
 	}
-	ctx, cancel := a.opCtx()
+	ctx, cancel := a.trackCancel(20 * time.Second)
 	defer cancel()
 
 	if len(types) == 0 {
@@ -144,7 +144,7 @@ func (a *App) SearchKeys(pattern string, limit int64, types []string) (*KeySearc
 	}
 
 	start := time.Now()
-	ctx, cancel := a.opCtx()
+	ctx, cancel := a.trackCancel(20 * time.Second)
 	defer cancel()
 
 	res := &KeySearch{Keys: []KeyMeta{}}
@@ -704,8 +704,9 @@ func (a *App) Analyze(sample int64) (*Analysis, error) {
 	if sample <= 0 || sample > 20000 {
 		sample = 3000
 	}
-	// 分析是用户主动触发的重操作，给足时间，且不受 2 秒轮询那套短超时限制
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	// 分析是用户主动触发的重操作，给足时间，且不受 2 秒轮询那套短超时限制；
+	// 走 trackCancel，重复发起或断连时可被尽快取消
+	ctx, cancel := a.trackCancel(120 * time.Second)
 	defer cancel()
 
 	keys := make([]string, 0, sample)
@@ -844,6 +845,9 @@ func fetchMetaSized(ctx context.Context, rdb redis.UniversalClient, keys []strin
 		go func() {
 			defer wg.Done()
 			for start := range jobs {
+				if ctx.Err() != nil {
+					return // 被取消：不再继续往远端发命令
+				}
 				end := start + chunk
 				if end > len(keys) {
 					end = len(keys)
@@ -879,11 +883,132 @@ func fetchMetaSized(ctx context.Context, rdb redis.UniversalClient, keys []strin
 		}()
 	}
 	for start := 0; start < len(keys); start += chunk {
+		if ctx.Err() != nil {
+			break
+		}
 		jobs <- start
 	}
 	close(jobs)
 	wg.Wait()
 	return out
+}
+
+// fetchMetaFull 批量补采编码、占用字节与长度（导出用）。
+// 入参 metas 已带 Key/Type/TTL，这里补齐 Encoding/Size/Len；只发元数据命令，
+// 不整键读值。分两批：先 pipeline 取 Type/Encoding/MemoryUsage，再按类型取长度。
+func fetchMetaFull(ctx context.Context, rdb redis.UniversalClient, metas []KeyMeta, workers int) []KeyMeta {
+	if len(metas) == 0 {
+		return metas
+	}
+	if workers < 1 {
+		workers = 1
+	}
+	const chunk = 100
+	types := make([]string, len(metas))
+	encs := make([]string, len(metas))
+	sizes := make([]int64, len(metas))
+	lens := make([]int64, len(metas))
+
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, workers)
+
+	// 第一批：类型 / 编码 / 体积
+	for start := 0; start < len(metas); start += chunk {
+		end := start + chunk
+		if end > len(metas) {
+			end = len(metas)
+		}
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(start, end int) {
+			defer wg.Done()
+			<-sem
+			if ctx.Err() != nil {
+				return
+			}
+			pipe := rdb.Pipeline()
+			typeCmds := make([]*redis.StatusCmd, end-start)
+			encCmds := make([]*redis.StringCmd, end-start)
+			sizeCmds := make([]*redis.IntCmd, end-start)
+			for i := start; i < end; i++ {
+				typeCmds[i-start] = pipe.Type(ctx, metas[i].Key)
+				encCmds[i-start] = pipe.ObjectEncoding(ctx, metas[i].Key)
+				sizeCmds[i-start] = pipe.MemoryUsage(ctx, metas[i].Key, 5)
+			}
+			_, _ = pipe.Exec(ctx)
+			for i := start; i < end; i++ {
+				if t, err := typeCmds[i-start].Result(); err == nil {
+					types[i] = t
+				}
+				if e, err := encCmds[i-start].Result(); err == nil {
+					encs[i] = e
+				}
+				if s, err := sizeCmds[i-start].Result(); err == nil {
+					sizes[i] = s
+				}
+			}
+		}(start, end)
+	}
+	wg.Wait()
+
+	// 第二批：按类型取长度（string/hash/set/zset/list/stream）；ReJSON 不采长度
+	for start := 0; start < len(metas); start += chunk {
+		end := start + chunk
+		if end > len(metas) {
+			end = len(metas)
+		}
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(start, end int) {
+			defer wg.Done()
+			<-sem
+			if ctx.Err() != nil {
+				return
+			}
+			pipe := rdb.Pipeline()
+			lenCmds := make([]*redis.IntCmd, end-start)
+			for i := start; i < end; i++ {
+				typ := types[i]
+				if typ == "" {
+					typ = metas[i].Type
+				}
+				k := metas[i].Key
+				switch typ {
+				case "string":
+					lenCmds[i-start] = pipe.StrLen(ctx, k)
+				case "hash":
+					lenCmds[i-start] = pipe.HLen(ctx, k)
+				case "set":
+					lenCmds[i-start] = pipe.SCard(ctx, k)
+				case "zset":
+					lenCmds[i-start] = pipe.ZCard(ctx, k)
+				case "list":
+					lenCmds[i-start] = pipe.LLen(ctx, k)
+				case "stream":
+					lenCmds[i-start] = pipe.XLen(ctx, k)
+				}
+			}
+			_, _ = pipe.Exec(ctx)
+			for i := start; i < end; i++ {
+				if lenCmds[i-start] != nil {
+					if n, err := lenCmds[i-start].Result(); err == nil {
+						lens[i] = n
+					}
+				}
+			}
+		}(start, end)
+	}
+	wg.Wait()
+
+	for i := range metas {
+		metas[i].Encoding = encs[i]
+		metas[i].Size = sizes[i]
+		metas[i].Len = lens[i]
+		if types[i] != "" {
+			metas[i].Type = types[i]
+		}
+	}
+	return metas
 }
 
 func keyPrefix(key string) string {

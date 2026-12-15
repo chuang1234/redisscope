@@ -47,10 +47,12 @@ export default function HistoryPage({
   conn,
   refreshKey,
   notify,
+  onChanged,
 }: {
   conn: ConnInfo
   refreshKey: number
   notify: (msg: string, err?: boolean) => void
+  onChanged: () => void
 }) {
   const [rows, setRows] = useState<OpRecord[]>([])
   const [sel, setSel] = useState('')
@@ -106,6 +108,7 @@ export default function HistoryPage({
       const rec = await api.revertOp(cur.id)
       notify(rec?.revertInfo || '已回退')
       await load()
+      onChanged() // 通知键浏览页清详情缓存、重拉当前键，并刷新概览指标
     } catch (e) {
       notify(String(e), true)
     } finally {
@@ -232,7 +235,12 @@ export default function HistoryPage({
                 </div>
               )}
 
-              {cur.kind === 'delete-keys' ? (
+              {cur.kind === 'revert' ? (
+                <div className="op-sec">
+                  <label>回退结果</label>
+                  <pre className="op-pre">{cur.revertInfo || cur.note || '已回退'}</pre>
+                </div>
+              ) : cur.kind === 'delete-keys' ? (
                 <div className="op-sec">
                   <label>被删除的键（{cur.keys?.length || 1}）</label>
                   <pre className="op-pre">
@@ -273,7 +281,7 @@ export default function HistoryPage({
                 </>
               )}
 
-              {cur.note && <div className="notice" style={{ marginTop: 10 }}>{cur.note}</div>}
+              {cur.note && cur.kind !== 'revert' && <div className="notice" style={{ marginTop: 10 }}>{cur.note}</div>}
 
               {cur.undoHint && (
                 <div className="op-sec">

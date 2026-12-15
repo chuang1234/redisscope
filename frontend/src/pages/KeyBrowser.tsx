@@ -147,6 +147,20 @@ export default function KeyBrowser({
     }
   }
 
+  // 导出当前已加载列表的元数据（不含值），由后端弹保存对话框落盘
+  async function exportList(format: 'csv' | 'json') {
+    if (keys.length === 0) {
+      notify('当前没有可导出的键', true)
+      return
+    }
+    try {
+      const p = await api.exportKeys(keys, format)
+      notify(`已导出 ${keys.length} 个键到 ${p}`)
+    } catch (e) {
+      notify(String(e), true)
+    }
+  }
+
   async function runScan(reset: boolean, batches: number, t?: string[]) {
     const ts = t ?? types
     if (isSearchPattern(pattern)) {
@@ -223,6 +237,29 @@ export default function KeyBrowser({
     } finally {
       if (seq === detailSeq.current) setDetailLoading(false)
     }
+  }
+
+  // 刷新当前键：清掉它的缓存，回到第一页重新拉值（回退 / 外部改了数据后用）
+  async function refreshCurrent() {
+    if (!sel) return
+    detailCache.current.delete(sel)
+    setStack(['0'])
+    setPageIdx(0)
+    setEditField(null)
+    await loadDetail(sel, '0')
+  }
+
+  // 刷新全部：清全部详情缓存，按当前模式重扫列表，并通知上层刷新概览指标
+  async function refreshAll() {
+    detailCache.current.clear()
+    setSel('')
+    setDetail(null)
+    setEditField(null)
+    setStack(['0'])
+    setPageIdx(0)
+    if (isSearchPattern(pattern)) await runSearch(undefined, types)
+    else await runScan(true, 2, types)
+    onChanged()
   }
 
   async function gotoPage(idx: number) {
@@ -337,6 +374,17 @@ export default function KeyBrowser({
               </button>
             ))}
           </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button className="btn sm" onClick={() => void exportList('csv')} disabled={keys.length === 0} title="导出当前已加载键的元数据（不含值）">
+              导出 CSV
+            </button>
+            <button className="btn sm" onClick={() => void exportList('json')} disabled={keys.length === 0} title="导出当前已加载键的元数据（不含值）">
+              导出 JSON
+            </button>
+            <button className="btn sm" onClick={() => void refreshAll()} disabled={loading} title="清空详情缓存，重新扫描列表并刷新概览指标">
+              刷新全部
+            </button>
+          </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--muted-2)' }}>
             {search ? (
               <>
@@ -420,6 +468,14 @@ export default function KeyBrowser({
               </span>
               {detail && <Badge text={detail.type} color={typeColor(detail.type)} />}
               <div className="right" style={{ display: 'flex', gap: 6 }}>
+                <button
+                  className="btn sm"
+                  onClick={() => void refreshCurrent()}
+                  disabled={detailLoading}
+                  title="丢弃缓存，重新读取当前键"
+                >
+                  刷新
+                </button>
                 <button
                   className="btn sm"
                   onClick={() =>

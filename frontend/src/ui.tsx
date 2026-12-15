@@ -354,6 +354,17 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
           <path d="M12 8v4.2l2.8 1.6" />
         </svg>
       )
+    case 'cluster':
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="2.4" />
+          <circle cx="5" cy="5.5" r="2" />
+          <circle cx="19" cy="5.5" r="2" />
+          <circle cx="5" cy="18.5" r="2" />
+          <circle cx="19" cy="18.5" r="2" />
+          <path d="m6.7 7 3 3.4m7.3-3.4-3 3.4m-7.3 8.1 3-3.4m7.3 3.4-3-3.4" />
+        </svg>
+      )
     default:
       return null
   }
