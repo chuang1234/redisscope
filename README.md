@@ -4,9 +4,30 @@
   <img src="build/appicon.png" width="116" alt="RedisScope 图标">
 </p>
 
-**用 Wails + Go + React 写的 Redis 桌面客户端。** 目标不是再做一个"能看键值"的浏览器，而是把「这个实例现在什么状态」和「内存到底花在哪」两件事做透。
+<p align="center">
+  <b>一个把「实例现在什么状态」和「内存到底花在哪」做透的 Redis 桌面客户端</b>
+</p>
 
-单文件约 17.8MB，免安装、不写注册表、不装服务，双击即用；除系统自带的 WebView2 外没有运行时依赖。
+<p align="center">
+  <a href="https://github.com/chuang1234/redisscope/releases/latest"><img src="https://img.shields.io/badge/Release-v0.2.0-green.svg" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License"></a>
+  <img src="https://img.shields.io/badge/Go-1.26-00ADD8.svg" alt="Go">
+  <img src="https://img.shields.io/badge/React-19-61DAFB.svg" alt="React">
+  <img src="https://img.shields.io/badge/Wails-v2.17-ff6e60.svg" alt="Wails">
+  <img src="https://img.shields.io/badge/Platform-Windows-0078D6.svg" alt="Platform">
+</p>
+
+<p align="center">
+  语言：<b>中文</b> · <a href="README.en.md">English</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/chuang1234/redisscope/releases/latest">⬇ 下载 Windows 单文件版</a>
+</p>
+
+用 Wails + Go + React 编写，单文件约 17.8MB，免安装、不写注册表、不装服务，双击即用；除系统自带的 WebView2 外没有运行时依赖。
+
+![概览](docs/screenshots/overview.png)
 
 - **运行态一屏看完**：内存 / 键数 / 命中率 / QPS 四张指标卡 + 2 秒采样的吞吐曲线
 - **内存分布可视化**：前缀热力图、大 key Top20、TTL 分布、内存构成环形图
@@ -14,8 +35,6 @@
 - **改坏了能退回去**：写操作自动留快照，记下改前的值，一键回退（含删除的键）
 - **集群拓扑一眼看清**：主从角色、槽位区间、在线状态，来自实时 `CLUSTER NODES`
 - **对生产环境友好**：危险命令后端拦截、只读模式、默认日间主题
-
-![概览](docs/screenshots/overview.png)
 
 ## 和传统图形客户端的差别
 
@@ -228,6 +247,12 @@ wails build
 注意别加 `-s`，那个参数会跳过前端构建，改了 React / CSS 也不会生效。
 
 依赖：Go 1.26+、Node 22+、Wails CLI v2.17+。
+
+### 平台支持
+
+- **Windows（已验证并发布）**：产物 `build/bin/RedisScope.exe`，依赖系统自带的 WebView2 Runtime。
+- **macOS / Linux（源码可构建，暂未发布产物）**：Wails 框架本身支持这两个平台。macOS 需要 Xcode 命令行工具；Linux 需要 WebKitGTK 开发库（如 Debian/Ubuntu 的 `libwebkit2gtk-4.1-dev` 及 `pkg-config`、`libgtk-3-dev` 等）。在对应系统装好依赖后执行 `wails build` 即可。
+- **非 Windows 的密码加密为占位实现**：连接密码在 Windows 走 DPAPI 加密落盘；`secrets_other.go` 在非 Windows 下是明文透传占位，跨端使用前需要自行替换为系统钥匙串 / Secret Service 方案。
 
 历史与回退这块有端到端测试，跑之前先起一个可写的本地 Redis（`127.0.0.1:6379`），不可达会自动跳过：
 

@@ -1,0 +1,66 @@
+name: 缺陷报告
+description: 报告一个崩溃、显示错误、连不上或操作异常
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！为了更快定位问题，请尽量填全下面的信息。
+        涉及界面异常时，附上截图通常能显著缩短排查时间。
+  - type: input
+    id: version
+    attributes:
+      label: RedisScope 版本
+      description: 可在 Release 页面或 exe 文件名 / 校验和中查看
+      placeholder: 例如 v0.2.0
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: 操作系统
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS
+        - Linux
+        - 其它
+    validations:
+      required: true
+  - type: input
+    id: redis
+    attributes:
+      label: Redis 环境
+      description: 版本、单机 / 哨兵 / 集群、地址（可脱敏）
+      placeholder: 例如 Redis 7.2 单机 127.0.0.1:6379
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开 …
+        2. 连接 …
+        3. 点击 …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际行为
+      description: 报错信息、异常表现均可贴在这里
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 补充信息 / 截图
+      description: 如有后端报错、连接卡片时长、采样诊断字段等，一并发上
