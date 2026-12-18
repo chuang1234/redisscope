@@ -31,9 +31,10 @@ Built with Wails + Go + React. A single ~17.8 MB executable: no installer, no re
 
 - **Runtime state at a glance**: memory / key count / hit ratio / QPS cards plus a 2-second-sampled throughput curve
 - **Memory distribution visualized**: prefix heatmap, top-20 big keys, TTL breakdown, memory composition donut
-- **Smooth key browsing**: SCAN cursor pagination, server-side cursor paging for big keys, whole-database pattern search, type filtering; the current list can be exported to CSV / JSON (metadata only, no values read back)
+- **Smooth key browsing**: SCAN cursor pagination, server-side cursor paging for big keys, whole-database pattern search, type filtering; string values switch between Text / JSON / Hex / ASCII views; the current list can be exported to CSV / JSON (metadata only, no values read back)
 - **Revert mistakes**: every write snapshots the previous value, with one-click revert (including deleted keys)
 - **Cluster topology at a glance**: master/replica roles, slot ranges, online state from live `CLUSTER NODES`
+- **Profiler live command stream**: MONITOR subscribes to every command hitting the instance; pause / filter / auto-scroll, read vs write color-coded; a dedicated connection that closes on stop
 - **Production-friendly**: backend blocking of dangerous commands, read-only mode, default light theme
 
 ## How it differs from traditional GUI clients
@@ -70,6 +71,7 @@ The bottom area shows key-type distribution, per-database key counts, and server
   - In browse mode, once a type is selected it keeps scanning forward until 500 keys of that type are collected or the space is done — you never get an empty hash list
 - Any key opens automatically; **big keys use server-side cursor paging**: Hash `HSCAN`, Set `SSCAN`, ZSet `ZSCAN`, List `LRANGE`, Stream `XRANGE`, 100 entries per page — 20k fields are never pulled into memory at once
   - The Stream paging cursor is the **message ID** (last entry on the previous page); the next page starts from `XRANGE (id +`, so page 2 begins after entry 101 and never repeats page 1. Other types use numeric cursors
+- **Multi-format string inspection**: switch Text / JSON / Hex / ASCII at the top of the detail panel. Text is editable; JSON is pretty-printed and falls back to raw text if it fails to parse; Hex / ASCII reconstruct the raw bytes (no UTF-8 round-trip, so binary bytes are preserved) and preview only the first 8KB to avoid flooding the view
 - Field-level editing: double-click to change and write back; supports add, delete, change TTL, rename key, delete key. The "edit" semantics differ by structure, and the UI gives a per-type hint:
 
   | Type | Double-click | Action | Underlying command |
@@ -109,6 +111,7 @@ Parses `SLOWLOG GET`, listing time, command, arguments, and latency in descendin
 - Type a whole command and press Enter; case insensitive; wrap values containing spaces in double quotes
 - Replies are formatted (including pretty-printed JSON); each result shows elapsed time in the top-right; error rows are highlighted red
 - `↑` / `↓` browse history, persisted to disk (`%AppData%\RedisScope\console-history.json`, max 200 entries) and kept across restarts; chips above the input run common diagnostics in one click (`INFO stats`, `DBSIZE`, `MEMORY STATS`, `SLOWLOG GET 10`, `CLIENT LIST`, `SCAN 0 COUNT 10`, `TYPE app:big:hash`)
+- **Input completion**: the first word suggests commands from a built-in dictionary (with a short purpose note); from the second word onward, scanned key names are completed by prefix. `↑/↓` move the highlight, `Tab` or `Enter` accepts; history recall on `↑/↓` only applies when the dropdown is closed
 - **Favorites**: click `☆` next to the input to save the current command (`%AppData%\RedisScope\favorites.json`, max 100); favorite chips re-run in one click and can be removed one by one. Favorites are stored separately from history; sensitive commands are excluded there too
 - Commands involving credentials or access control such as `AUTH`, `CONFIG SET` are not written to history; dangerous commands are hard-blocked, and all write commands are rejected in read-only mode
 
@@ -144,6 +147,15 @@ Parses `CLUSTER NODES` for a live topology:
 - Masters show the **slot range** they own (e.g. `0-5460`); replicas note the master they follow. `flags` keep the raw marks (`slave` / `fail` / `handshake`, etc.)
 - Under standalone or sentinel connections there is no shard topology; the page shows a degraded hint. Topology is read-only: no failover, slot migration, or resharding is offered
 
+### Profiler
+
+Subscribes to commands hitting the instance over `MONITOR`, to trace "who changed which key and when":
+
+- One row per command with local receive time, database, and source address; writes in warm color, reads in blue; filter by command or argument
+- Pause (so history isn't swept away), clear, and auto-scroll to bottom; ring buffer capped at 500 entries
+- The subscription uses a dedicated connection that closes on stop, disconnect, or connection switch. In a cluster it only watches the directly connected node
+- Note: MONITOR mirrors every command to the subscriber, adding network and CPU overhead under high QPS; stop it once you're done. The channel observes only and never mutates data
+
 ## Theme
 
 **Light mode** by default; toggle "☀ Light / ☾ Dark" in the top-right anytime. The choice is stored in `localStorage` (`redisscope.theme`) and reused on next launch; the Windows title bar switches light/dark along with it.
@@ -170,6 +182,7 @@ Both palettes live at the top of `frontend/src/style.css` in `:root[data-theme='
 | Ctrl+5 | Console |
 | Ctrl+6 | History |
 | Ctrl+7 | Cluster |
+| Ctrl+8 | Profiler |
 
 `↑` / `↓` in the Console browse command history.
 
@@ -312,6 +325,7 @@ On the UI side:
 - History keeps only the latest 200 entries; values over 64 KB and keys over 16 KB offer no automatic revert (recorded only)
 - Complex write commands (`INCR`, `LPUSH`, multi-field `HSET`, `EVAL`, etc.) are recorded without one-click revert; handle manually via the reverse command in the record
 - No offline RDB analysis, no audit log export
+- The Profiler (MONITOR) only watches the directly connected node in a cluster, not every node; it does not aggregate command latency or slow-command statistics
 - The key list is a `SCAN` sample, not a full snapshot (when keys are extremely many, the scanned set prevails)
 - ZSET member names cannot be renamed in the UI (score only); LIST supports editing existing items only, no middle insertion
 - DPAPI ciphertext is bound to the current Windows user and machine: copying the config file to another user/machine cannot decrypt it and falls back to an empty password that must be re-entered
@@ -329,6 +343,7 @@ redisscope/
 ├── favorites.go         Favorite commands: read / add / remove, persisted separately, 100 cap
 ├── export.go            Key-list CSV / JSON export: save dialog on disk, metadata only
 ├── topology.go          Cluster topology: parse CLUSTER NODES, master/replica role / slots / online state
+├── profiler.go          MONITOR live watch: raw TCP subscription, command-line parsing, event push and teardown
 ├── secrets_windows.go    Connection password DPAPI encrypt/decrypt (crypt32, bound to current user/machine)
 ├── secrets_other.go     Non-Windows build placeholder (plaintext passthrough)
 ├── secrets_test.go      DPAPI round-trip and old-plaintext compatibility tests

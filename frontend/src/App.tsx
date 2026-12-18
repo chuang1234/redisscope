@@ -10,6 +10,7 @@ import SlowLogPage from './pages/SlowLog'
 import ConsolePage from './pages/Console'
 import HistoryPage from './pages/History'
 import TopologyPage from './pages/Topology'
+import ProfilerPage from './pages/Profiler'
 
 interface Sample {
   t: number
@@ -27,9 +28,10 @@ const PAGE_META: Record<Page, { title: string; sub: string }> = {
   console: { title: '命令台', sub: '直接执行 Redis 命令' },
   history: { title: '操作历史', sub: '改了什么 · 改前是什么 · 一键回退' },
   cluster: { title: '集群', sub: '主从角色 · 槽位区间 · 在线状态' },
+  profiler: { title: 'Profiler', sub: 'MONITOR 实时命令流水' },
 }
 
-const PAGES: Page[] = ['dash', 'keys', 'analysis', 'slow', 'console', 'history', 'cluster']
+const PAGES: Page[] = ['dash', 'keys', 'analysis', 'slow', 'console', 'history', 'cluster', 'profiler']
 
 const THEME_KEY = 'redisscope.theme'
 type Theme = 'light' | 'dark'
@@ -115,7 +117,7 @@ export default function App() {
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key >= '1' && e.key <= '7') {
+      if ((e.ctrlKey || e.metaKey) && e.key >= '1' && e.key <= '8') {
         e.preventDefault()
         go(PAGES[Number(e.key) - 1])
       }
@@ -191,7 +193,7 @@ export default function App() {
   }
 
   const connected = conn.connected
-  const isFill = page === 'keys' || page === 'console' || page === 'history'
+  const isFill = page === 'keys' || page === 'console' || page === 'history' || page === 'profiler'
   const meta = PAGE_META[page]
 
   return (
@@ -346,6 +348,9 @@ export default function App() {
               </Pane>
               <Pane key={`cluster-${epoch}`} show={page === 'cluster'}>
                 <TopologyPage />
+              </Pane>
+              <Pane key={`profiler-${epoch}`} show={page === 'profiler'}>
+                <ProfilerPage />
               </Pane>
             </div>
           )}

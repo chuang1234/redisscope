@@ -26,6 +26,10 @@ export function ClusterTopology() {
   return window['go']['main']['App']['ClusterTopology']();
 }
 
+export function CompleteKeys(arg1, arg2) {
+  return window['go']['main']['App']['CompleteKeys'](arg1, arg2);
+}
+
 export function Connect(arg1) {
   return window['go']['main']['App']['Connect'](arg1);
 }
@@ -144,6 +148,14 @@ export function SetTheme(arg1) {
 
 export function SlowLog(arg1) {
   return window['go']['main']['App']['SlowLog'](arg1);
+}
+
+export function StartMonitor() {
+  return window['go']['main']['App']['StartMonitor']();
+}
+
+export function StopMonitor() {
+  return window['go']['main']['App']['StopMonitor']();
 }
 
 export function TestConnection(arg1) {

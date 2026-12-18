@@ -76,6 +76,7 @@ export const api = {
   exportKeys: (keys: KeyMeta[], format: string) => call<string>('ExportKeys', keys, format),
   slowLog: (count = 128) => call<SlowEntry[]>('SlowLog', count),
   runCommand: (line: string) => call<CmdResult>('RunCommand', line),
+  completeKeys: (prefix: string, limit = 20) => call<string[]>('CompleteKeys', prefix, limit),
 
   opHistory: (limit = 200) => call<OpRecord[]>('OpHistory', limit),
   revertOp: (id: string) => call<OpRecord>('RevertOp', id),
@@ -89,4 +90,7 @@ export const api = {
   removeFavorite: (line: string) => call<string[]>('RemoveFavorite', line),
 
   topology: () => call<Topology>('ClusterTopology'),
+
+  startMonitor: () => call<void>('StartMonitor'),
+  stopMonitor: () => call<void>('StopMonitor'),
 }

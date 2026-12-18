@@ -205,6 +205,7 @@ export namespace main {
 	    encoding: string;
 	    len: number;
 	    value: string;
+	    rawB64?: string;
 	    fields: KV[];
 	    cursor: number;
 	    cursorStr: string;
@@ -224,6 +225,7 @@ export namespace main {
 	        this.encoding = source["encoding"];
 	        this.len = source["len"];
 	        this.value = source["value"];
+	        this.rawB64 = source["rawB64"];
 	        this.fields = this.convertValues(source["fields"], KV);
 	        this.cursor = source["cursor"];
 	        this.cursorStr = source["cursorStr"];

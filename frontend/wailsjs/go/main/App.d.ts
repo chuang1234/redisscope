@@ -14,6 +14,8 @@ export function ClearHistory():Promise<void>;
 
 export function ClusterTopology():Promise<main.Topology>;
 
+export function CompleteKeys(arg1:string,arg2:number):Promise<Array<string>>;
+
 export function Connect(arg1:main.ConnConfig):Promise<main.Overview>;
 
 export function ConnectionInfo():Promise<Record<string, any>>;
@@ -73,6 +75,10 @@ export function SetReadonly(arg1:boolean):Promise<void>;
 export function SetTheme(arg1:boolean):Promise<void>;
 
 export function SlowLog(arg1:number):Promise<Array<main.SlowEntry>>;
+
+export function StartMonitor():Promise<void>;
+
+export function StopMonitor():Promise<void>;
 
 export function TestConnection(arg1:main.ConnConfig):Promise<string>;
 

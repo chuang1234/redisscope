@@ -97,6 +97,8 @@ export interface KeyDetail {
   encoding: string
   len: number
   value: string
+  /** string 类型原始字节的 base64，供 Hex/ASCII 视图精确还原 */
+  rawB64?: string
   fields: KV[]
   cursor: number
   cursorStr?: string
@@ -194,4 +196,16 @@ export interface Topology {
   nodes: TopoNode[]
 }
 
-export type Page = 'dash' | 'keys' | 'analysis' | 'slow' | 'console' | 'history' | 'cluster'
+/** MONITOR 实时监听到的一条命令 */
+export interface MonitorEntry {
+  seq: number
+  /** 本地接收时刻（毫秒） */
+  at: number
+  db: string
+  client: string
+  command: string
+  args: string[]
+  raw: string
+}
+
+export type Page = 'dash' | 'keys' | 'analysis' | 'slow' | 'console' | 'history' | 'cluster' | 'profiler'

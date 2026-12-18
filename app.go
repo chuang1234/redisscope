@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"sort"
@@ -99,8 +100,11 @@ type KeyDetail struct {
 	Encoding string `json:"encoding"`
 	Len      int64  `json:"len"`
 	Value    string `json:"value"`
-	Fields   []KV   `json:"fields"`
-	Cursor   uint64 `json:"cursor"`
+	// RawB64 是 string 类型值的原始字节 base64，供前端 Hex / ASCII 视图精确还原，
+	// 避免 UTF-8 往返导致二进制字节失真；非 string 类型为空。
+	RawB64 string `json:"rawB64,omitempty"`
+	Fields []KV   `json:"fields"`
+	Cursor uint64 `json:"cursor"`
 	// Stream 用消息 ID 做游标，翻页时优先用它
 	CursorStr string `json:"cursorStr"`
 	HasMore   bool   `json:"hasMore"`
@@ -182,6 +186,12 @@ type App struct {
 	// 后台心跳：探活失败时通知前端断开，避免界面停在旧数据上
 	hbStop chan struct{}
 
+	// MONITOR 实时监听（Profiler）：独立裸 TCP 订阅连接 + 停止通道，单独一把锁避免与业务 mu 竞争
+	monMu   sync.Mutex
+	monStop chan struct{}
+	monConn net.Conn
+	monSeq  int64
+
 	// 在途长请求（扫描/分析）的取消句柄；新请求取代旧请求时会先取消上一个，
 	// 断开连接/退出时由 CancelActive 统一收口
 	reqCancel context.CancelFunc
@@ -210,6 +220,7 @@ func (a *App) shutdown(ctx context.Context) {
 	defer a.mu.Unlock()
 	a.stopHeartbeat()
 	a.cancelLocked()
+	a.StopMonitor()
 	if a.rdb != nil {
 		_ = a.rdb.Close()
 		a.rdb = nil
@@ -272,6 +283,7 @@ func (a *App) Connect(cfg ConnConfig) (*Overview, error) {
 		_ = a.rdb.Close()
 		a.rdb = nil
 	}
+	a.StopMonitor()
 
 	ctx, cancel := a.opCtx()
 	defer cancel()
@@ -325,6 +337,7 @@ func (a *App) Disconnect() error {
 	defer a.mu.Unlock()
 	a.stopHeartbeat()
 	a.cancelLocked()
+	a.StopMonitor()
 	if a.rdb != nil {
 		_ = a.rdb.Close()
 		a.rdb = nil

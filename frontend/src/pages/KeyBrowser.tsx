@@ -22,6 +22,114 @@ function mergeKeys(prev: KeyMeta[], add: KeyMeta[] | null | undefined): KeyMeta[
   return [...map.values()].sort((a, b) => a.key.localeCompare(b.key))
 }
 
+type ViewFmt = 'text' | 'json' | 'hex' | 'ascii'
+
+const VIEW_FMTS: { id: ViewFmt; label: string }[] = [
+  { id: 'text', label: '文本' },
+  { id: 'json', label: 'JSON' },
+  { id: 'hex', label: 'Hex' },
+  { id: 'ascii', label: 'ASCII' },
+]
+
+function b64ToBytes(b64?: string): Uint8Array {
+  if (!b64) return new Uint8Array(0)
+  const bin = atob(b64)
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+  return out
+}
+
+/** 尝试把原始字符串美化成 JSON；解析失败返回 ok=false */
+function tryPrettyJSON(raw: string): { ok: boolean; text: string } {
+  try {
+    const v: unknown = JSON.parse(raw)
+    return { ok: true, text: JSON.stringify(v, null, 2) }
+  } catch {
+    return { ok: false, text: raw }
+  }
+}
+
+interface HexRow {
+  offset: string
+  hex: string
+  ascii: string
+}
+
+/** 把字节切成 16 字节一行的 Hex/ASCII 转储行 */
+function toHexRows(bytes: Uint8Array): HexRow[] {
+  const rows: HexRow[] = []
+  const PER = 16
+  for (let i = 0; i < bytes.length; i += PER) {
+    const chunk = bytes.subarray(i, i + PER)
+    const hex: string[] = []
+    let ascii = ''
+    chunk.forEach((b) => {
+      hex.push(b.toString(16).padStart(2, '0'))
+      ascii += b >= 32 && b <= 126 ? String.fromCharCode(b) : '.'
+    })
+    rows.push({ offset: i.toString(16).padStart(8, '0'), hex: hex.join(' '), ascii })
+  }
+  return rows
+}
+
+// Hex / ASCII 预览只渲染前 8KB，避免大键一次铺出上万行
+const PREVIEW_BYTES = 8192
+
+function JsonValuePanel({ raw }: { raw: string }) {
+  const j = tryPrettyJSON(raw)
+  if (!j.ok) {
+    return (
+      <>
+        <div className="muted" style={{ fontSize: 11.5, marginBottom: 6 }}>不是合法 JSON，按原文展示</div>
+        <pre className="code-block" style={{ flex: 1, overflow: 'auto' }}>{raw || '（空值）'}</pre>
+      </>
+    )
+  }
+  return <pre className="code-block" style={{ flex: 1, overflow: 'auto' }}>{j.text}</pre>
+}
+
+function HexPanel({ b64 }: { b64?: string }) {
+  const bytes = b64ToBytes(b64)
+  if (bytes.length === 0) return <pre className="code-block" style={{ flex: 1 }}>（空值）</pre>
+  const overflow = bytes.length > PREVIEW_BYTES
+  const rows = toHexRows(bytes.subarray(0, PREVIEW_BYTES))
+  return (
+    <>
+      {overflow && <div className="muted" style={{ fontSize: 11.5 }}>字节过多，仅预览前 {fmtBytes(PREVIEW_BYTES)}</div>}
+      <div className="code-block mono" style={{ flex: 1, overflow: 'auto', lineHeight: 1.6 }}>
+        {rows.map((r) => (
+          <div key={r.offset} style={{ display: 'flex', gap: 12 }}>
+            <span style={{ color: 'var(--muted)', flexShrink: 0 }}>{r.offset}</span>
+            <span style={{ flex: 1, whiteSpace: 'pre' }}>{r.hex}</span>
+            <span style={{ flexShrink: 0 }}>{r.ascii}</span>
+          </div>
+        ))}
+      </div>
+    </>
+  )
+}
+
+function AsciiPanel({ b64 }: { b64?: string }) {
+  const bytes = b64ToBytes(b64)
+  if (bytes.length === 0) return <pre className="code-block" style={{ flex: 1 }}>（空值）</pre>
+  const overflow = bytes.length > PREVIEW_BYTES
+  const slice = bytes.subarray(0, PREVIEW_BYTES)
+  const lines: string[] = []
+  for (let i = 0; i < slice.length; i += 16) {
+    let s = ''
+    slice.subarray(i, i + 16).forEach((b) => {
+      s += b >= 32 && b <= 126 ? String.fromCharCode(b) : '.'
+    })
+    lines.push(s)
+  }
+  return (
+    <>
+      {overflow && <div className="muted" style={{ fontSize: 11.5 }}>字节过多，仅预览前 {fmtBytes(PREVIEW_BYTES)}</div>}
+      <pre className="code-block" style={{ flex: 1, overflow: 'auto', lineHeight: 1.6 }}>{lines.join('\n')}</pre>
+    </>
+  )
+}
+
 export default function KeyBrowser({
   notify,
   onChanged,
@@ -49,6 +157,7 @@ export default function KeyBrowser({
   const [editField, setEditField] = useState<string | null>(null)
   const [editValue, setEditValue] = useState('')
   const [draft, setDraft] = useState('')
+  const [viewFmt, setViewFmt] = useState<ViewFmt>('text')
   const [dialog, setDialog] = useState<Dialog | null>(null)
 
   // 虚拟滚动 & 详情缓存：列表上千条时只渲染视口内的行，看过的键点回去秒开
@@ -213,7 +322,10 @@ export default function KeyBrowser({
     if (cached) {
       setDetail(cached)
       setDetailLoading(false)
-      if (cached.type === 'string') setDraft(cached.value)
+      if (cached.type === 'string') {
+        setDraft(cached.value)
+        setViewFmt('text')
+      }
       return
     }
     setDetail(null)
@@ -228,7 +340,10 @@ export default function KeyBrowser({
       if (seq !== detailSeq.current) return // 已经有更新的请求发出，这条结果作废
       setDetail(d)
       if (c === '0' || c === '') detailCache.current.set(k, d)
-      if (d.type === 'string') setDraft(d.value)
+      if (d.type === 'string') {
+        setDraft(d.value)
+        setViewFmt('text')
+      }
     } catch (e) {
       if (seq !== detailSeq.current) return
       notify(String(e), true)
@@ -566,32 +681,56 @@ export default function KeyBrowser({
               {detailLoading && <div className="spinner-wrap"><div className="spinner" /> 读取…</div>}
               {!detailLoading && detail?.type === 'string' && (
                 <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10, height: '100%' }}>
-                  {detail.truncated && <div className="muted" style={{ fontSize: 11.5 }}>内容超过 256KB，仅显示前 256KB</div>}
-                  <textarea
-                    className="input mono"
-                    style={{ flex: 1, minHeight: 260, resize: 'none', lineHeight: 1.6 }}
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                  />
-                  <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                    <button className="btn" onClick={() => setDraft(detail.value)}>
-                      还原
-                    </button>
-                    <button
-                      className="btn primary"
-                      onClick={async () => {
-                        try {
-                          await api.updateString(sel, draft, detail.ttl > 0 ? detail.ttl : 0)
-                          notify('已保存')
-                          await loadDetail(sel, '0')
-                        } catch (e) {
-                          notify(String(e), true)
-                        }
-                      }}
-                    >
-                      保存
-                    </button>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                    {VIEW_FMTS.map((f) => (
+                      <button
+                        key={f.id}
+                        className={`chip${viewFmt === f.id ? ' on' : ''}`}
+                        onClick={() => setViewFmt(f.id)}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                    <span className="muted" style={{ fontSize: 11, marginLeft: 'auto' }}>
+                      {viewFmt === 'text' ? '可编辑' : '只读预览'}
+                    </span>
                   </div>
+
+                  {detail.truncated && <div className="muted" style={{ fontSize: 11.5 }}>内容超过 256KB，仅显示前 256KB</div>}
+
+                  {viewFmt === 'text' && (
+                    <>
+                      <textarea
+                        className="input mono"
+                        style={{ flex: 1, minHeight: 260, resize: 'none', lineHeight: 1.6 }}
+                        value={draft}
+                        onChange={(e) => setDraft(e.target.value)}
+                      />
+                      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                        <button className="btn" onClick={() => setDraft(detail.value)}>
+                          还原
+                        </button>
+                        <button
+                          className="btn primary"
+                          onClick={async () => {
+                            try {
+                              await api.updateString(sel, draft, detail.ttl > 0 ? detail.ttl : 0)
+                              notify('已保存')
+                              await loadDetail(sel, '0')
+                            } catch (e) {
+                              notify(String(e), true)
+                            }
+                          }}
+                        >
+                          保存
+                        </button>
+                      </div>
+                    </>
+                  )}
+
+                  {viewFmt === 'json' && <JsonValuePanel raw={detail.value} />}
+                  {viewFmt === 'hex' && <HexPanel b64={detail.rawB64} />}
+                  {viewFmt === 'ascii' && <AsciiPanel b64={detail.rawB64} />}
                 </div>
               )}
 

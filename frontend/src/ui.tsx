@@ -365,6 +365,12 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
           <path d="m6.7 7 3 3.4m7.3-3.4-3 3.4m-7.3 8.1 3-3.4m7.3 3.4-3-3.4" />
         </svg>
       )
+    case 'profiler':
+      return (
+        <svg {...common}>
+          <path d="M3 12h3l2-6 4 12 2-6 2 0h5" />
+        </svg>
+      )
     default:
       return null
   }

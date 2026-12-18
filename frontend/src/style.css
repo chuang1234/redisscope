@@ -1055,6 +1055,49 @@ td .ellipsis {
   display: flex;
   gap: 8px;
   flex: none;
+  position: relative;
+}
+
+/* 命令台补全下拉：输入框固定在页面底部，候选向上弹出，避免被 is-fill 的 overflow:hidden 裁掉 */
+.comp-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 30;
+  max-height: 220px;
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 -6px 24px var(--shadow);
+  padding: 5px;
+}
+.comp-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.comp-item.on {
+  background: var(--hover-bg);
+}
+.comp-label {
+  font-size: 12.5px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.comp-hint {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ---------- 连接弹窗 ---------- */
@@ -1404,4 +1447,108 @@ td .ellipsis {
   border-top: 1px solid var(--line-soft);
   background: var(--subtle);
   flex: none;
+}
+
+/* ---------- Profiler 实时流水 ---------- */
+.profiler-layout {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 10px;
+  padding: 16px 18px 14px;
+}
+.inline-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.profiler-filter {
+  width: 200px;
+}
+.profiler-warn {
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--subtle);
+  border: 1px solid var(--line-soft);
+  border-left: 3px solid #f59e0b;
+  border-radius: 10px;
+  padding: 8px 12px;
+  line-height: 1.5;
+}
+.profiler-reason {
+  font-size: 12.5px;
+  color: var(--err-text);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  padding: 8px 12px;
+  border-radius: 10px;
+  word-break: break-all;
+}
+.profiler-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.profiler-card .card-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-top: 10px;
+}
+.profiler-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.profiler-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.profiler-row:hover {
+  background: var(--line-soft);
+}
+.profiler-time {
+  color: var(--muted-2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.profiler-db {
+  color: var(--muted-2);
+  white-space: nowrap;
+  font-size: 11px;
+}
+.profiler-cmd {
+  font-weight: 600;
+  white-space: nowrap;
+  min-width: 86px;
+}
+.profiler-cmd.read {
+  color: #38bdf8;
+}
+.profiler-cmd.write {
+  color: var(--err-text);
+}
+.profiler-args {
+  flex: 1;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.profiler-client {
+  color: var(--muted-2);
+  white-space: nowrap;
+  font-size: 11px;
 }

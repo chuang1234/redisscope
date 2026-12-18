@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -252,14 +253,19 @@ func (a *App) KeyDetail(key string, cursor string, count int64) (*KeyDetail, err
 	case "string":
 		n, _ := rdb.StrLen(ctx, key).Result()
 		d.Len = n
+		var raw []byte
+		var err error
 		if n > 256*1024 {
-			v, err := rdb.GetRange(ctx, key, 0, 256*1024).Result()
+			raw, err = rdb.GetRange(ctx, key, 0, 256*1024).Bytes()
 			if err == nil {
-				d.Value = v
 				d.Truncated = true
 			}
-		} else if v, err := rdb.Get(ctx, key).Result(); err == nil {
-			d.Value = v
+		} else {
+			raw, err = rdb.Get(ctx, key).Bytes()
+		}
+		if err == nil {
+			d.Value = string(raw)
+			d.RawB64 = base64.StdEncoding.EncodeToString(raw)
 		}
 	case "hash":
 		d.Len, _ = rdb.HLen(ctx, key).Result()
@@ -1102,6 +1108,64 @@ func anyToI64(v any) int64 {
 }
 
 // ---------- 命令台 ----------
+
+// CompleteKeys 命令台 key 前缀补全：按前缀扫一批键名，不采类型/TTL 等元数据，轻量。
+// 走短超时、不占用在途长请求的取消句柄，避免一次按键打断正在跑的扫描/分析。
+func (a *App) CompleteKeys(prefix string, limit int64) ([]string, error) {
+	a.mu.Lock()
+	rdb := a.rdb
+	a.mu.Unlock()
+	if rdb == nil {
+		return nil, errors.New("尚未连接")
+	}
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	pattern := strings.TrimSpace(prefix)
+	if pattern == "" {
+		pattern = "*"
+	} else if !strings.ContainsAny(pattern, "*?[") {
+		pattern = pattern + "*"
+	}
+
+	ctx, cancel := context.WithTimeout(a.baseCtx(), 2*time.Second)
+	defer cancel()
+
+	seen := make(map[string]struct{}, limit)
+	out := make([]string, 0, limit)
+	token := ""
+	done := false
+	start := time.Now()
+	for {
+		keys, next, d, err := a.scanWith(ctx, rdb, pattern, token, limit)
+		if err != nil {
+			if len(out) == 0 {
+				return nil, err
+			}
+			break
+		}
+		for _, k := range keys {
+			if _, ok := seen[k]; ok {
+				continue
+			}
+			seen[k] = struct{}{}
+			out = append(out, k)
+			if int64(len(out)) >= limit {
+				break
+			}
+		}
+		done = d
+		token = next
+		if done || int64(len(out)) >= limit || next == "" || time.Since(start) > 1500*time.Millisecond {
+			break
+		}
+	}
+	sort.Strings(out)
+	if int64(len(out)) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
 
 func (a *App) RunCommand(line string) (*CmdResult, error) {
 	a.mu.Lock()
