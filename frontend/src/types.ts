@@ -208,4 +208,19 @@ export interface MonitorEntry {
   raw: string
 }
 
-export type Page = 'dash' | 'keys' | 'analysis' | 'slow' | 'console' | 'history' | 'cluster' | 'profiler'
+/** 一条命令台请求快照：输入命令 + 输出结果 + 元信息 */
+export interface ReqEntry {
+  id: string
+  seq: number
+  time: number
+  addr: string
+  db: number
+  command: string
+  /** ok / error */
+  kind: string
+  output: string
+  elapsedMs: number
+  wrote: boolean
+}
+
+export type Page = 'dash' | 'keys' | 'analysis' | 'slow' | 'console' | 'history' | 'reqlog' | 'cluster' | 'profiler'

@@ -9,6 +9,7 @@ import AnalysisPage from './pages/Analysis'
 import SlowLogPage from './pages/SlowLog'
 import ConsolePage from './pages/Console'
 import HistoryPage from './pages/History'
+import RequestLogPage from './pages/RequestLog'
 import TopologyPage from './pages/Topology'
 import ProfilerPage from './pages/Profiler'
 
@@ -27,11 +28,12 @@ const PAGE_META: Record<Page, { title: string; sub: string }> = {
   slow: { title: '慢日志', sub: 'SLOWLOG 耗时排行' },
   console: { title: '命令台', sub: '直接执行 Redis 命令' },
   history: { title: '操作历史', sub: '改了什么 · 改前是什么 · 一键回退' },
+  reqlog: { title: '请求日志', sub: '命令台输入与输出的留痕回看' },
   cluster: { title: '集群', sub: '主从角色 · 槽位区间 · 在线状态' },
   profiler: { title: 'Profiler', sub: 'MONITOR 实时命令流水' },
 }
 
-const PAGES: Page[] = ['dash', 'keys', 'analysis', 'slow', 'console', 'history', 'cluster', 'profiler']
+const PAGES: Page[] = ['dash', 'keys', 'analysis', 'slow', 'console', 'history', 'reqlog', 'cluster', 'profiler']
 
 const THEME_KEY = 'redisscope.theme'
 type Theme = 'light' | 'dark'
@@ -65,6 +67,8 @@ export default function App() {
   const [epoch, setEpoch] = useState(0)
   // 每次进入历史页或发生写操作 +1，让历史列表重新拉一次
   const [histNonce, setHistNonce] = useState(0)
+  // 每次进入请求日志页 +1，让快照列表重新拉一次
+  const [reqNonce, setReqNonce] = useState(0)
   // 命令台等外部写操作后 +1，让键浏览丢掉过期的详情缓存
   const [writeNonce, setWriteNonce] = useState(0)
   const [toast, setToast] = useState<{ msg: string; err?: boolean } | null>(null)
@@ -117,7 +121,7 @@ export default function App() {
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key >= '1' && e.key <= '8') {
+      if ((e.ctrlKey || e.metaKey) && e.key >= '1' && e.key <= '9') {
         e.preventDefault()
         go(PAGES[Number(e.key) - 1])
       }
@@ -130,6 +134,7 @@ export default function App() {
   function go(p: Page) {
     setPage(p)
     if (p === 'history') setHistNonce((n) => n + 1)
+    if (p === 'reqlog') setReqNonce((n) => n + 1)
   }
 
   async function init() {
@@ -193,7 +198,7 @@ export default function App() {
   }
 
   const connected = conn.connected
-  const isFill = page === 'keys' || page === 'console' || page === 'history' || page === 'profiler'
+  const isFill = page === 'keys' || page === 'console' || page === 'history' || page === 'reqlog' || page === 'profiler'
   const meta = PAGE_META[page]
 
   return (
@@ -345,6 +350,9 @@ export default function App() {
                     setWriteNonce((n) => n + 1)
                   }}
                 />
+              </Pane>
+              <Pane key={`reqlog-${epoch}`} show={page === 'reqlog'}>
+                <RequestLogPage refreshKey={reqNonce} notify={notify} />
               </Pane>
               <Pane key={`cluster-${epoch}`} show={page === 'cluster'}>
                 <TopologyPage />

@@ -354,6 +354,13 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
           <path d="M12 8v4.2l2.8 1.6" />
         </svg>
       )
+    case 'reqlog':
+      return (
+        <svg {...common}>
+          <path d="M4 5h16M4 12h16M4 19h10" />
+          <circle cx="18" cy="19" r="1.6" />
+        </svg>
+      )
     case 'cluster':
       return (
         <svg {...common}>

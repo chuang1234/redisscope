@@ -35,6 +35,7 @@ Built with Wails + Go + React. A single ~17.8 MB executable: no installer, no re
 - **Revert mistakes**: every write snapshots the previous value, with one-click revert (including deleted keys)
 - **Cluster topology at a glance**: master/replica roles, slot ranges, online state from live `CLUSTER NODES`
 - **Profiler live command stream**: MONITOR subscribes to every command hitting the instance; pause / filter / auto-scroll, read vs write color-coded; a dedicated connection that closes on stop
+- **Request snapshot history**: every console command's input and output is persisted and reviewable after restart in the "Request Log" page; filter by success/failure, copy commands; sensitive commands are excluded
 - **Production-friendly**: backend blocking of dangerous commands, read-only mode, default light theme
 
 ## How it differs from traditional GUI clients
@@ -139,6 +140,15 @@ A few deliberate trade-offs:
 - **Connection checked before revert**: the record carries `addr` and `db`; if the current connection is not the same instance, the button is disabled to avoid a second incident on the wrong database
 - **No revert in read-only mode**: revert is itself a write and goes through the same `guardWrite`
 
+### Request Log
+
+Every command run from the Console leaves a snapshot with its input and output, persisted for review after restart:
+
+- Each entry carries time, address / DB, latency, success flag, and whether it was a write; the left list is newest-first, and the detail pane shows the full command and output
+- Filter by command / output / address keyword, toggle "errors only", copy the command, or clear all
+- Keeps the latest 10000 entries; outputs over 16 KB are truncated; stored in `%AppData%\RedisScope\req-log.json`; sensitive commands such as `AUTH`, `CONFIG SET` are excluded
+- This is separate from console history (command text only, for recall) and operation history (write snapshots for revert); the three stores do not interfere
+
 ### Cluster
 
 Parses `CLUSTER NODES` for a live topology:
@@ -152,7 +162,7 @@ Parses `CLUSTER NODES` for a live topology:
 Subscribes to commands hitting the instance over `MONITOR`, to trace "who changed which key and when":
 
 - One row per command with local receive time, database, and source address; writes in warm color, reads in blue; filter by command or argument
-- Pause (so history isn't swept away), clear, and auto-scroll to bottom; ring buffer capped at 500 entries
+- Pause (so history isn't swept away), clear, and auto-scroll to bottom; ring buffer capped at 10000 entries
 - The subscription uses a dedicated connection that closes on stop, disconnect, or connection switch. In a cluster it only watches the directly connected node
 - Note: MONITOR mirrors every command to the subscriber, adding network and CPU overhead under high QPS; stop it once you're done. The channel observes only and never mutates data
 
@@ -181,8 +191,9 @@ Both palettes live at the top of `frontend/src/style.css` in `:root[data-theme='
 | Ctrl+4 | Slow Log |
 | Ctrl+5 | Console |
 | Ctrl+6 | History |
-| Ctrl+7 | Cluster |
-| Ctrl+8 | Profiler |
+| Ctrl+7 | Request Log |
+| Ctrl+8 | Cluster |
+| Ctrl+9 | Profiler |
 
 `↑` / `↓` in the Console browse command history.
 
@@ -199,7 +210,7 @@ build\bin\RedisScope.exe
 - The "switch connection" dialog lists all saved connections; **click a row to switch**, no need to re-enter address and password. A new connection with a different address is a new record and does not overwrite the old one (most recently used first)
 - After a successful switch, the app prompts and resets each page's data; key list, analysis results, and slow log reload for the new instance
 - The "connected m:ss" badge in the bottom-left is the **current session uptime**, ticking every second (turns to `h:mm:ss` after 1 hour); hovering shows the exact connect time. The backend returns a connect timestamp `sinceMs`, and the frontend computes the local time difference, so it self-corrects after sleep/wake or minimize throttling and does not drift
-- Force the startup page (for demos / automated screenshots; `dash` / `keys` / `analysis` / `slow` / `console` / `history`):
+- Force the startup page (for demos / automated screenshots; `dash` / `keys` / `analysis` / `slow` / `console` / `history` / `reqlog` / `cluster` / `profiler`):
 
 ```
 set REDISSCOPE_PAGE=analysis && build\bin\RedisScope.exe
@@ -285,7 +296,7 @@ Covered: value-change revert, new-key revert then disappearance, deleted-key `RE
 - The snapshot must be taken before the write: after `SET`, a `GET` already returns the new value. Every write method follows "snapshot first → execute → record on success"; failures are not recorded, so history never shows an operation that did not happen
 - History must not store truncated values: an early idea to save only the first 2 KB to save space would write back half a JSON on revert. Changed to "over 64 KB is judged non-revertable", recorded only
 
-**Architecture split**: `app.go` owns connection lifecycle, heartbeat liveness, in-flight request cancellation, INFO parsing, metric sampling, and config persistence; `keys.go` owns key operations, sampling analysis, slow log, and command tokenization; `history.go` owns operation snapshots, history persistence, and revert execution; `console.go` owns console history read and persistence; `favorites.go` owns favorite command read/write; `export.go` owns key-list CSV / JSON export; `topology.go` owns cluster topology parsing; `secrets_windows.go` owns DPAPI password encryption. The frontend Sparkline / LineChart / Donut / Bars / HeatTiles in `ui.tsx` are all hand-written SVG with no chart library — small size, colors can consume CSS variables directly.
+**Architecture split**: `app.go` owns connection lifecycle, heartbeat liveness, in-flight request cancellation, INFO parsing, metric sampling, and config persistence; `keys.go` owns key operations, sampling analysis, slow log, and command tokenization; `history.go` owns operation snapshots, history persistence, and revert execution; `console.go` owns console history read and persistence; `reqlog.go` owns request snapshot (input/output) read and persistence; `favorites.go` owns favorite command read/write; `export.go` owns key-list CSV / JSON export; `topology.go` owns cluster topology parsing; `secrets_windows.go` owns DPAPI password encryption. The frontend Sparkline / LineChart / Donut / Bars / HeatTiles in `ui.tsx` are all hand-written SVG with no chart library — small size, colors can consume CSS variables directly.
 
 ## Security Design
 
@@ -295,6 +306,7 @@ Covered: value-change revert, new-key revert then disappearance, deleted-key `RE
 - History stores only "the local snapshot needed to revert": value cap 64 KB, per-key DUMP cap 16 KB, total snapshot cap 2 MB; the history file never becomes a database copy, and passwords are never written to history
 - Connection passwords are DPAPI-encrypted on disk: passwords in `connections.json` are encrypted with the current Windows user credentials (`dpapi:` prefix + base64), no plaintext; old plaintext records are migrated on first save. Decryption is bound to the current user and machine; on another machine/user it falls back to an empty password rather than sending ciphertext to `AUTH`
 - Console history keeps command text only: commands involving credentials or access control such as `AUTH`, `CONFIG SET` are not persisted, and no reply values are stored
+- Request snapshots store input and output separately: only console commands run manually are recorded; background automatic requests are not; outputs over 16 KB are truncated so a large `GET` cannot bloat the snapshot file into a database copy; sensitive commands are excluded
 - Revert carries connection and write-permission checks, and every revert leaves another record; there is no "quietly changed back"
 
 ## Performance
@@ -323,6 +335,7 @@ On the UI side:
 - Single active connection: one instance at a time; the multi-connection panel can switch but not run in parallel
 - Cluster topology is read-only: parses `CLUSTER NODES` for role / slots / online state, no failover, slot migration, or resharding; sentinel mode does not show a master-replica topology
 - History keeps only the latest 200 entries; values over 64 KB and keys over 16 KB offer no automatic revert (recorded only)
+- Request snapshots keep only the latest 10000 entries; outputs over 16 KB are truncated; only manually run console commands are recorded, background automatic requests are not
 - Complex write commands (`INCR`, `LPUSH`, multi-field `HSET`, `EVAL`, etc.) are recorded without one-click revert; handle manually via the reverse command in the record
 - No offline RDB analysis, no audit log export
 - The Profiler (MONITOR) only watches the directly connected node in a cluster, not every node; it does not aggregate command latency or slow-command statistics
@@ -340,6 +353,7 @@ redisscope/
 ├── keys.go              Key operations, sampling analysis, slow log, console and tokenization
 ├── history.go            Operation history: pre-write snapshot, persistence, reverse revert
 ├── console.go           Console history persistence: sensitive command filter, dedupe/pin, 200 cap
+├── reqlog.go            Request snapshot: console input/output history, persisted separately, 10000 cap, 16KB output truncation
 ├── favorites.go         Favorite commands: read / add / remove, persisted separately, 100 cap
 ├── export.go            Key-list CSV / JSON export: save dialog on disk, metadata only
 ├── topology.go          Cluster topology: parse CLUSTER NODES, master/replica role / slots / online state
@@ -348,13 +362,14 @@ redisscope/
 ├── secrets_other.go     Non-Windows build placeholder (plaintext passthrough)
 ├── secrets_test.go      DPAPI round-trip and old-plaintext compatibility tests
 ├── history_test.go      History and revert end-to-end tests (needs local Redis)
+├── reqlog_test.go       Request snapshot persistence: record / sensitive filter / truncation / cap / clear (local only)
 ├── frontend/src/
 │   ├── App.tsx          Shell, nav, connection dialog, theme switch, disconnect events and polling throttle
 │   ├── ErrorBoundary.tsx Global error boundary: catches page render errors, no full-window white screen
 │   ├── api.ts           Binding call wrapper
 │   ├── ui.tsx           SVG charts (Sparkline / LineChart / Donut / Bars / HeatTiles)
 │   ├── style.css        Theme variables and full-site styles
-│   └── pages/           Dashboard / KeyBrowser / Analysis / SlowLog / Console / History / Topology
+│   └── pages/           Dashboard / KeyBrowser / Analysis / SlowLog / Console / History / RequestLog / Topology / Profiler
 ├── docs/screenshots/     Screenshots used in this document
 ├── build/
 │   ├── make_icon.py     Icon generation script (Pillow)

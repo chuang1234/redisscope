@@ -471,6 +471,36 @@ export namespace main {
 		}
 	}
 	
+	export class ReqEntry {
+	    id: string;
+	    seq: number;
+	    time: number;
+	    addr: string;
+	    db: number;
+	    command: string;
+	    kind: string;
+	    output: string;
+	    elapsedMs: number;
+	    wrote: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ReqEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.seq = source["seq"];
+	        this.time = source["time"];
+	        this.addr = source["addr"];
+	        this.db = source["db"];
+	        this.command = source["command"];
+	        this.kind = source["kind"];
+	        this.output = source["output"];
+	        this.elapsedMs = source["elapsedMs"];
+	        this.wrote = source["wrote"];
+	    }
+	}
 	export class SlowEntry {
 	    id: number;
 	    time: number;

@@ -12,6 +12,8 @@ export function CancelActive():Promise<void>;
 
 export function ClearHistory():Promise<void>;
 
+export function ClearRequestLog():Promise<void>;
+
 export function ClusterTopology():Promise<main.Topology>;
 
 export function CompleteKeys(arg1:string,arg2:number):Promise<Array<string>>;
@@ -59,6 +61,10 @@ export function RemoveConnection(arg1:string):Promise<void>;
 export function RemoveFavorite(arg1:string):Promise<Array<string>>;
 
 export function RenameKey(arg1:string,arg2:string):Promise<void>;
+
+export function RequestLog(arg1:number):Promise<Array<main.ReqEntry>>;
+
+export function RequestLogPath():Promise<string>;
 
 export function RevertOp(arg1:string):Promise<main.OpRecord>;
 

@@ -183,6 +183,12 @@ type App struct {
 	histSeq    int64
 	histLoaded bool
 
+	// 请求快照：命令台请求/响应留痕，独立一把锁，避免和历史落盘互相阻塞
+	reqMu     sync.Mutex
+	req       []ReqEntry
+	reqSeq    int64
+	reqLoaded bool
+
 	// 后台心跳：探活失败时通知前端断开，避免界面停在旧数据上
 	hbStop chan struct{}
 

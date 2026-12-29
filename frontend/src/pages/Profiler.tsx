@@ -3,7 +3,7 @@ import { api } from '../api'
 import type { MonitorEntry } from '../types'
 import { Card, Empty, fmtNum } from '../ui'
 
-const MAX_ENTRIES = 500
+const MAX_ENTRIES = 10000
 
 // 常见写命令，命中后用暖色标注，便于在流水里分辨读写
 const WRITE_CMDS = new Set([

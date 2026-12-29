@@ -1380,6 +1380,20 @@ td .ellipsis {
   text-overflow: ellipsis;
   background: var(--panel);
 }
+.op-tag.tag-ok {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 35%, transparent);
+}
+.op-tag.tag-err {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+}
+.text-ok {
+  color: var(--ok);
+}
+.text-err {
+  color: var(--danger);
+}
 .op-key {
   font-family: var(--mono);
   overflow: hidden;

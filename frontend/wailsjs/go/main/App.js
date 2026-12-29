@@ -22,6 +22,10 @@ export function ClearHistory() {
   return window['go']['main']['App']['ClearHistory']();
 }
 
+export function ClearRequestLog() {
+  return window['go']['main']['App']['ClearRequestLog']();
+}
+
 export function ClusterTopology() {
   return window['go']['main']['App']['ClusterTopology']();
 }
@@ -116,6 +120,14 @@ export function RemoveFavorite(arg1) {
 
 export function RenameKey(arg1, arg2) {
   return window['go']['main']['App']['RenameKey'](arg1, arg2);
+}
+
+export function RequestLog(arg1) {
+  return window['go']['main']['App']['RequestLog'](arg1);
+}
+
+export function RequestLogPath() {
+  return window['go']['main']['App']['RequestLogPath']();
 }
 
 export function RevertOp(arg1) {

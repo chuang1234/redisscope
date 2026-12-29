@@ -9,6 +9,7 @@ import type {
   KeySearch,
   OpRecord,
   Overview,
+  ReqEntry,
   SlowEntry,
   Topology,
 } from './types'
@@ -82,6 +83,10 @@ export const api = {
   revertOp: (id: string) => call<OpRecord>('RevertOp', id),
   clearHistory: () => call<void>('ClearHistory'),
   historyPath: () => call<string>('HistoryPath'),
+
+  requestLog: (limit = 10000) => call<ReqEntry[]>('RequestLog', limit),
+  clearRequestLog: () => call<void>('ClearRequestLog'),
+  requestLogPath: () => call<string>('RequestLogPath'),
 
   consoleHistory: () => call<string[]>('ConsoleHistory'),
   addConsoleHistory: (line: string) => call<void>('AddConsoleHistory', line),

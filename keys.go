@@ -1167,7 +1167,15 @@ func (a *App) CompleteKeys(prefix string, limit int64) ([]string, error) {
 	return out, nil
 }
 
+// RunCommand 执行一条命令台命令，并把输入/输出落到请求快照里（成功失败都记）。
+// 落盘在内部执行之后统一收口，敏感命令由 recordReqLog 过滤。
 func (a *App) RunCommand(line string) (*CmdResult, error) {
+	res, err := a.runCommand(line)
+	a.recordReqLog(line, res, err)
+	return res, err
+}
+
+func (a *App) runCommand(line string) (*CmdResult, error) {
 	a.mu.Lock()
 	rdb, err := a.rdb, a.guardWrite()
 	readonly := a.cfg.ReadOnly
