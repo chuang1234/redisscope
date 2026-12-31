@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -165,6 +166,58 @@ func TestLiveDownload(t *testing.T) {
 		t.Fatalf("下载字节数为 %d", res.Bytes)
 	}
 	t.Logf("下载完成 path=%s bytes=%d verified=%s", res.Path, res.Bytes, res.Verified)
+}
+
+// 端到端验证线上发布：跳转拿 tag → latest.json 拿详情 → 与当前版本比较。
+// 发布新版本后跑一次，确认线上链路没坏。
+func TestLiveCheckUpdate(t *testing.T) {
+	if os.Getenv("REDISSCOPE_LIVE") == "" {
+		t.Skip("设置 REDISSCOPE_LIVE=1 才跑联网检查")
+	}
+	t.Setenv("APPDATA", t.TempDir()) // 隔离缓存文件，别写进真实配置目录
+	a := &App{}
+	info, err := a.CheckUpdate(true)
+	if err != nil {
+		t.Fatalf("CheckUpdate: %v", err)
+	}
+	t.Logf("线上最新 = %q，当前 = %q，hasUpdate=%v，asset=%q(%d)，verified_digest=%q",
+		info.Latest, info.Current, info.HasUpdate, info.AssetName, info.AssetSize, info.Digest)
+	if info.Latest == "" {
+		t.Fatal("最新版本号为空")
+	}
+	if info.CanSelfUpdate && info.HasUpdate && info.AssetURL == "" {
+		t.Error("声称可自更新却拿不到下载地址")
+	}
+	if info.HasUpdate && info.AssetSize <= 0 && info.Digest == "" {
+		t.Log("注意：没有 size 也没有 digest，只能靠实际下载的大小校验")
+	}
+}
+
+// 验证线上 latest.json 走 Release 下载通道能被解析，并且里面的下载地址真的存在。
+func TestLiveManifest(t *testing.T) {
+	if os.Getenv("REDISSCOPE_LIVE") == "" {
+		t.Skip("设置 REDISSCOPE_LIVE=1 才跑联网检查")
+	}
+	m, err := fetchManifest()
+	if err != nil {
+		t.Fatalf("fetchManifest: %v", err)
+	}
+	t.Logf("线上 latest.json: version=%s size=%d sha256=%.12s… url=%s", m.Version, m.Size, m.SHA256, m.URL)
+	if m.Version == "" || m.SHA256 == "" || m.Size <= 0 || m.URL == "" {
+		t.Fatalf("清单字段不全：%+v", m)
+	}
+	// 只取响应头，确认资产地址有效（跟随 302 到 CDN）
+	resp, err := http.Head(m.URL)
+	if err != nil {
+		t.Fatalf("HEAD %s: %v", m.URL, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("下载地址返回 %s", resp.Status)
+	}
+	if resp.ContentLength > 0 && resp.ContentLength != m.Size {
+		t.Errorf("线上实际大小 %d 与清单 %d 不一致", resp.ContentLength, m.Size)
+	}
 }
 
 func TestCompareSemver(t *testing.T) {
