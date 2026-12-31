@@ -579,6 +579,57 @@ export namespace main {
 		    return a;
 		}
 	}
+	
+	export class UpdateDownloadResult {
+	    path: string;
+	    bytes: number;
+	    verified: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new UpdateDownloadResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.bytes = source["bytes"];
+	        this.verified = source["verified"];
+	    }
+	}
+	export class UpdateInfo {
+	    current: string;
+	    latest: string;
+	    hasUpdate: boolean;
+	    notes: string;
+	    published: string;
+	    assetName: string;
+	    assetUrl: string;
+	    assetSize: number;
+	    digest: string;
+	    pageUrl: string;
+	    canSelfUpdate: boolean;
+	    skipReason: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new UpdateInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.current = source["current"];
+	        this.latest = source["latest"];
+	        this.hasUpdate = source["hasUpdate"];
+	        this.notes = source["notes"];
+	        this.published = source["published"];
+	        this.assetName = source["assetName"];
+	        this.assetUrl = source["assetUrl"];
+	        this.assetSize = source["assetSize"];
+	        this.digest = source["digest"];
+	        this.pageUrl = source["pageUrl"];
+	        this.canSelfUpdate = source["canSelfUpdate"];
+	        this.skipReason = source["skipReason"];
+	    }
+	}
 
 }
 

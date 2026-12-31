@@ -12,6 +12,8 @@ import type {
   ReqEntry,
   SlowEntry,
   Topology,
+  UpdateDownloadResult,
+  UpdateInfo,
 } from './types'
 
 declare global {
@@ -98,4 +100,11 @@ export const api = {
 
   startMonitor: () => call<void>('StartMonitor'),
   stopMonitor: () => call<void>('StopMonitor'),
+
+  appVersion: () => call<string>('AppVersion'),
+  /** force=true 绕过本地缓存（用户主动点开弹窗时用）；启动静默检查传 false */
+  checkUpdate: (force = false) => call<UpdateInfo>('CheckUpdate', force),
+  downloadUpdate: (info: UpdateInfo) => call<UpdateDownloadResult>('DownloadUpdate', info),
+  applyUpdate: () => call<void>('ApplyUpdate'),
+  openUpdatePage: () => call<void>('OpenUpdatePage'),
 }

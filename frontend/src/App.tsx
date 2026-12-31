@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { api } from './api'
 import ErrorBoundary from './ErrorBoundary'
-import type { ConnConfig, ConnInfo, Overview, Page } from './types'
+import type { ConnConfig, ConnInfo, Overview, Page, UpdateInfo } from './types'
 import { Icon } from './ui'
+import UpdateModal from './UpdateModal'
 import Dashboard from './pages/Dashboard'
 import KeyBrowser from './pages/KeyBrowser'
 import AnalysisPage from './pages/Analysis'
@@ -75,6 +76,12 @@ export default function App() {
   // 每秒走一格，用来刷新"已连接多久"
   const [nowTick, setNowTick] = useState(() => Date.now())
 
+  // 应用内更新：appVer 常驻侧栏，updateOpen 控制弹窗，
+  // newVer 非空表示启动时静默检查发现新版本，用于顶栏徽标提示
+  const [appVer, setAppVer] = useState('')
+  const [updateOpen, setUpdateOpen] = useState(false)
+  const [newVer, setNewVer] = useState<UpdateInfo | null>(null)
+
   useEffect(() => {
     const id = window.setInterval(() => setNowTick(Date.now()), 1000)
     return () => window.clearInterval(id)
@@ -108,6 +115,24 @@ export default function App() {
         if (t === 'dark' || t === 'light') setTheme(t as Theme)
       })
       .catch(() => {})
+  }, [])
+
+  // 启动 3 秒后静默检查一次更新：有新版本才在顶栏亮徽标，查不到就什么也不做。
+  // 传 false 走本地缓存（1 小时内有效），避免每次开窗都打一次 GitHub。
+  useEffect(() => {
+    api.appVersion().then(setAppVer).catch(() => {})
+    const id = window.setTimeout(() => {
+      api
+        .checkUpdate(false)
+        .then((res) => {
+          if (res && res.hasUpdate) {
+            setNewVer(res)
+            notify(`发现新版本 v${res.latest}，点右上角徽标可更新`)
+          }
+        })
+        .catch(() => {})
+    }, 3000)
+    return () => window.clearTimeout(id)
   }, [])
 
   // 后端心跳探活失败会推 conn.lost：标记离线、取消在途扫描/分析，停止后续轮询，等用户手动重连
@@ -256,6 +281,18 @@ export default function App() {
               )}
             </div>
           </div>
+          <div className="app-foot-row">
+            <span className="app-ver" onClick={() => setUpdateOpen(true)} title="检查更新">
+              {appVer ? `v${appVer}` : 'v—'}
+            </span>
+            <span
+              style={{ cursor: 'pointer' }}
+              onClick={() => setUpdateOpen(true)}
+              title="检查更新"
+            >
+              {newVer?.hasUpdate ? `可更新 v${newVer.latest}` : '检查更新'}
+            </span>
+          </div>
         </div>
       </aside>
 
@@ -274,6 +311,15 @@ export default function App() {
                 {conn.readonly ? '只读模式' : '可写模式'}
               </button>
             </>
+          )}
+          {newVer?.hasUpdate && (
+            <button
+              className="chip new-ver"
+              onClick={() => setUpdateOpen(true)}
+              title={`发现新版本 v${newVer.latest}，点击查看更新说明`}
+            >
+              ↑ v{newVer.latest} 可更新
+            </button>
           )}
           <button className="chip" onClick={toggleTheme} title="切换日间 / 夜间模式">
             {theme === 'light' ? '☾ 夜间' : '☀ 日间'}
@@ -378,6 +424,13 @@ export default function App() {
           notify={notify}
         />
       )}
+
+      <UpdateModal
+        open={updateOpen}
+        onClose={() => setUpdateOpen(false)}
+        notify={notify}
+        onChecked={(info) => setNewVer(info && info.hasUpdate ? info : null)}
+      />
 
       {toast && <div className={`toast ${toast.err ? 'err' : ''}`}>{toast.msg}</div>}
       </div>

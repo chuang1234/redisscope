@@ -14,8 +14,20 @@ export function Analyze(arg1) {
   return window['go']['main']['App']['Analyze'](arg1);
 }
 
+export function AppVersion() {
+  return window['go']['main']['App']['AppVersion']();
+}
+
+export function ApplyUpdate() {
+  return window['go']['main']['App']['ApplyUpdate']();
+}
+
 export function CancelActive() {
   return window['go']['main']['App']['CancelActive']();
+}
+
+export function CheckUpdate(arg1) {
+  return window['go']['main']['App']['CheckUpdate'](arg1);
 }
 
 export function ClearHistory() {
@@ -60,6 +72,10 @@ export function DeleteKeys(arg1) {
 
 export function Disconnect() {
   return window['go']['main']['App']['Disconnect']();
+}
+
+export function DownloadUpdate(arg1) {
+  return window['go']['main']['App']['DownloadUpdate'](arg1);
 }
 
 export function ExpireKey(arg1, arg2) {
@@ -108,6 +124,10 @@ export function ListConnections() {
 
 export function OpHistory(arg1) {
   return window['go']['main']['App']['OpHistory'](arg1);
+}
+
+export function OpenUpdatePage() {
+  return window['go']['main']['App']['OpenUpdatePage']();
 }
 
 export function RemoveConnection(arg1) {

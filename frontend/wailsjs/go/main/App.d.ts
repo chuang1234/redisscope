@@ -8,7 +8,13 @@ export function AddFavorite(arg1:string):Promise<Array<string>>;
 
 export function Analyze(arg1:number):Promise<main.Analysis>;
 
+export function AppVersion():Promise<string>;
+
+export function ApplyUpdate():Promise<void>;
+
 export function CancelActive():Promise<void>;
+
+export function CheckUpdate(arg1:boolean):Promise<main.UpdateInfo>;
 
 export function ClearHistory():Promise<void>;
 
@@ -31,6 +37,8 @@ export function DeleteField(arg1:string,arg2:string):Promise<void>;
 export function DeleteKeys(arg1:Array<string>):Promise<number>;
 
 export function Disconnect():Promise<void>;
+
+export function DownloadUpdate(arg1:main.UpdateInfo):Promise<main.UpdateDownloadResult>;
 
 export function ExpireKey(arg1:string,arg2:number):Promise<boolean>;
 
@@ -55,6 +63,8 @@ export function KeyDetail(arg1:string,arg2:string,arg3:number):Promise<main.KeyD
 export function ListConnections():Promise<Array<main.ConnConfig>>;
 
 export function OpHistory(arg1:number):Promise<Array<main.OpRecord>>;
+
+export function OpenUpdatePage():Promise<void>;
 
 export function RemoveConnection(arg1:string):Promise<void>;
 

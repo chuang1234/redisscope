@@ -36,6 +36,7 @@ Built with Wails + Go + React. A single ~17.8 MB executable: no installer, no re
 - **Cluster topology at a glance**: master/replica roles, slot ranges, online state from live `CLUSTER NODES`
 - **Profiler live command stream**: MONITOR subscribes to every command hitting the instance; pause / filter / auto-scroll, read vs write color-coded; a dedicated connection that closes on stop
 - **Request snapshot history**: every console command's input and output is persisted and reviewable after restart in the "Request Log" page; filter by success/failure, copy commands; sensitive commands are excluded
+- **Upgrade in place**: checks for a new version on startup, shows release notes in a dialog, downloads with a progress bar, verifies and self-replaces, then restarts — no more manual exe shuffling
 - **Production-friendly**: backend blocking of dangerous commands, read-only mode, default light theme
 
 ## How it differs from traditional GUI clients
@@ -166,6 +167,19 @@ Subscribes to commands hitting the instance over `MONITOR`, to trace "who change
 - The subscription uses a dedicated connection that closes on stop, disconnect, or connection switch. In a cluster it only watches the directly connected node
 - Note: MONITOR mirrors every command to the subscriber, adding network and CPU overhead under high QPS; stop it once you're done. The channel observes only and never mutates data
 
+### Check for Updates
+
+The current version is shown at the bottom of the sidebar; click it (or the `↑ up to date` badge in the top bar) to open the update dialog:
+
+- **Automatic check on startup**: three seconds after launch a quiet check runs against the latest GitHub Release; only when something newer exists does the top bar show `↑ vX available`, so a failed check never nags
+- **No repeat queries within an hour**: a successful result is cached in `%AppData%\RedisScope\update-check.json` and reused for an hour; opening the dialog goes to the network on purpose
+- **Review before installing**: the dialog shows current → latest version, package size, publish date, and the full release notes; "Close" leaves everything untouched
+- **Download with progress**: confirming switches to a progress state with live downloaded / total / percentage; the window cannot be closed mid-download, so no half package is left behind
+- **Verified then self-replaced**: `sha256` is checked first (size comparison as fallback), and only a passing package proceeds; a batch file then renames the running exe to `.old`, moves the new one into place, restarts it, and cleans up — the app comes back as the new version
+- **Fallbacks**: a missing asset, failed verification, an unwritable directory (e.g. `Program Files`), or running in dev mode all explain the reason and offer "Open download page"
+
+Packages land in `%AppData%\RedisScope\update\` and the stale `.old` file is removed after a successful install.
+
 ## Theme
 
 **Light mode** by default; toggle "☀ Light / ☾ Dark" in the top-right anytime. The choice is stored in `localStorage` (`redisscope.theme`) and reused on next launch; the Windows title bar switches light/dark along with it.
@@ -259,7 +273,6 @@ python build\make_icon.py
 The R and bars stay distinguishable at 16px, which is why the bars sit below the R rather than beside it.
 
 ## Building from Source
-
 ```
 cd redisscope
 wails build
@@ -268,6 +281,12 @@ wails build
 Do not add `-s`: it skips the frontend build, so React / CSS changes will not take effect.
 
 Requirements: Go 1.26+, Node 22+, Wails CLI v2.17+.
+
+The version string lives in `var appVersion` in `update.go`, or inject it at build time instead of editing code:
+
+```
+wails build -ldflags "-X main.appVersion=0.3.1"
+```
 
 ### Platform support
 
@@ -343,6 +362,8 @@ On the UI side:
 - ZSET member names cannot be renamed in the UI (score only); LIST supports editing existing items only, no middle insertion
 - DPAPI ciphertext is bound to the current Windows user and machine: copying the config file to another user/machine cannot decrypt it and falls back to an empty password that must be re-entered
 - In-flight long requests are currently auto-cancelled only on "duplicate start / instance switch / disconnect"; there is no standalone "cancel" button on the page
+- In-app update only self-replaces on Windows; other platforms (or an unwritable install directory such as `Program Files`, or `wails dev`) fall back to "Open download page" manual update
+- Version detection prefers the `releases/latest` web redirect (no GitHub API quota used), so it keeps working from mainland China and shared egress IPs; release notes and `sha256` come from the `latest.json` shipped with the Release, then from the GitHub API. If neither is reachable the download still works, just without notes or digest verification
 
 ## Directory
 
@@ -358,6 +379,10 @@ redisscope/
 ├── export.go            Key-list CSV / JSON export: save dialog on disk, metadata only
 ├── topology.go          Cluster topology: parse CLUSTER NODES, master/replica role / slots / online state
 ├── profiler.go          MONITOR live watch: raw TCP subscription, command-line parsing, event push and teardown
+├── update.go            In-app update: three-tier version check, streaming download + verification, progress events, self-replace entry
+├── update_windows.go    Windows self-replace: generate the batch (rename → overwrite → relaunch → cleanup) and launch it windowless
+├── update_other.go      Non-Windows placeholder: instructs manual replacement
+├── update_test.go       Version compare / percentage / filename sanitize / live network checks (REDISSCOPE_LIVE=1)
 ├── secrets_windows.go    Connection password DPAPI encrypt/decrypt (crypt32, bound to current user/machine)
 ├── secrets_other.go     Non-Windows build placeholder (plaintext passthrough)
 ├── secrets_test.go      DPAPI round-trip and old-plaintext compatibility tests
@@ -365,6 +390,7 @@ redisscope/
 ├── reqlog_test.go       Request snapshot persistence: record / sensitive filter / truncation / cap / clear (local only)
 ├── frontend/src/
 │   ├── App.tsx          Shell, nav, connection dialog, theme switch, disconnect events and polling throttle
+│   ├── UpdateModal.tsx  Update dialog: check / notes / progress / restart-install, not closable while downloading
 │   ├── ErrorBoundary.tsx Global error boundary: catches page render errors, no full-window white screen
 │   ├── api.ts           Binding call wrapper
 │   ├── ui.tsx           SVG charts (Sparkline / LineChart / Donut / Bars / HeatTiles)

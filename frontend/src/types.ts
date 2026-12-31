@@ -224,3 +224,37 @@ export interface ReqEntry {
 }
 
 export type Page = 'dash' | 'keys' | 'analysis' | 'slow' | 'console' | 'history' | 'reqlog' | 'cluster' | 'profiler'
+
+/** 一次检查更新的结果 */
+export interface UpdateInfo {
+  current: string
+  latest: string
+  hasUpdate: boolean
+  notes: string
+  published: string
+  assetName: string
+  assetUrl: string
+  assetSize: number
+  digest: string
+  pageUrl: string
+  /** false 时只能打开下载页手动更新 */
+  canSelfUpdate: boolean
+  skipReason: string
+}
+
+/** 下载进度事件（update.progress） */
+export interface UpdateProgress {
+  phase: 'downloading' | 'verifying' | 'done' | 'installing' | string
+  downloaded: number
+  total: number
+  percent: number
+  message: string
+}
+
+/** 下载完成结果 */
+export interface UpdateDownloadResult {
+  path: string
+  bytes: number
+  /** digest / size / none */
+  verified: string
+}

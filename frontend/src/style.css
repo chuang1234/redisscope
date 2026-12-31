@@ -1566,3 +1566,147 @@ td .ellipsis {
   white-space: nowrap;
   font-size: 11px;
 }
+
+/* ---------- 应用内更新 ---------- */
+.update-modal {
+  width: 520px;
+  max-width: calc(100vw - 48px);
+  max-height: 82vh;
+}
+.update-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.update-ver-current {
+  font-size: 11px;
+  color: var(--muted-2);
+  font-family: var(--mono);
+  white-space: nowrap;
+}
+.update-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.update-checking {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0 4px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.update-note-ok {
+  margin: 0;
+  padding: 6px 0;
+  font-size: 12.5px;
+  color: var(--ok);
+}
+.update-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.update-tag {
+  background: var(--chip-bg);
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--muted);
+  font-family: var(--mono);
+}
+.update-tag b {
+  color: var(--accent);
+}
+.update-notes-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+.update-notes-label {
+  font-size: 11px;
+  color: var(--muted-2);
+}
+.update-notes {
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  background: var(--code-bg);
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.update-warn {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--warn);
+}
+.update-tip {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--muted-2);
+}
+.update-progress-block {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.update-progress-track {
+  height: 8px;
+  border-radius: 99px;
+  background: var(--panel-3);
+  overflow: hidden;
+}
+.update-progress-bar {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transition: width 0.18s ease;
+}
+.update-status {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.update-lock-hint {
+  align-self: center;
+  font-size: 11.5px;
+  color: var(--muted-2);
+}
+.chip.new-ver {
+  color: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.app-foot-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+  font-size: 11px;
+  color: var(--muted-2);
+}
+.app-ver {
+  font-family: var(--mono);
+  cursor: pointer;
+  border-radius: 6px;
+  padding: 2px 6px;
+}
+.app-ver:hover {
+  background: var(--hover-bg);
+  color: var(--text-2);
+}

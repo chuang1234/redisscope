@@ -210,6 +210,11 @@ type App struct {
 	memPartsAt time.Time
 	slowLen    int64
 	slowLenAt  time.Time
+
+	// 应用内更新：下载好的更新包路径与目标版本，装完后由批处理替换并重启
+	updateMu      sync.Mutex
+	updatePath    string
+	updateVersion string
 }
 
 func NewApp() *App { return &App{} }
